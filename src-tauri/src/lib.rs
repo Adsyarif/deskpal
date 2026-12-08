@@ -43,6 +43,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::update_character,
             ipc::set_hit_regions,
             ipc::open_window,
+            ipc::export_tasks,
         ])
         .events(collect_events![ipc::DomainEventMsg, ipc::CharacterEvent])
 }
@@ -67,6 +68,7 @@ pub fn run() {
     export_bindings();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

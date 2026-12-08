@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 deskpal-core.workspace = true
 deskpal-storage.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta.workspace = true
 specta-typescript = "0.0.15"

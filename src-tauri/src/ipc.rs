@@ -1,6 +1,7 @@
 //! IPC surface: snake_case Tauri commands with validation at the boundary,
 //! plus the `DomainEventMsg` event forwarded from the internal bus.
 
+use deskpal_core::export::{self, ExportFormat};
 use deskpal_core::models::{
     CharacterInstance, Persona, PositionUpdate, Role, Settings, SettingsPatch, Task, TaskInput,
     WellbeingRule, WellbeingRuleUpdate,
@@ -427,4 +428,40 @@ pub struct CharacterEvent {
     pub state: String,
     pub text: String,
     pub priority: u8,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn export_tasks(
+    state: State<'_, AppState>,
+    path: String,
+    format: ExportFormat,
+    tag: Option<String>,
+) -> IpcResult<u32> {
+    let target = std::path::PathBuf::from(&path);
+    if !target.is_absolute() {
+        return Err(ValidationError {
+            field: "path".into(),
+            message: "Export path must be absolute".into(),
+        }
+        .into());
+    }
+    let mut tasks = state.db.read(repo::list_tasks)?;
+    if let Some(tag) = &tag {
+        tasks.retain(|t| t.tags.contains(tag));
+    }
+    let text = match format {
+        ExportFormat::Csv => export::to_csv(&tasks),
+        ExportFormat::Markdown => export::to_markdown(&tasks),
+    };
+    let io_err = |e: std::io::Error| IpcError {
+        code: "internal".into(),
+        message: format!("Could not write export: {e}"),
+        field: None,
+    };
+    let mut tmp = target.clone().into_os_string();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, text).map_err(io_err)?;
+    std::fs::rename(&tmp, &target).map_err(io_err)?;
+    Ok(tasks.len() as u32)
 }

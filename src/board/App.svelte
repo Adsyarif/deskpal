@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { save } from "@tauri-apps/plugin-dialog";
   import { commands, events, type Task, type TaskInput_Deserialize } from "../shared/bindings";
   import { describeError } from "../shared/errors";
 
@@ -13,11 +14,15 @@
   let deadline = $state("");
   let color = $state(COLORS[0]);
   let now = $state(Date.now());
+  let tagFilter = $state("");
 
   // Live drag position for one card, kept out of `tasks` until the drop is saved.
   let drag = $state<{ id: string; x: number; y: number; offX: number; offY: number } | null>(null);
 
-  const visible = $derived(tasks.filter((t) => showDone || t.status === "open"));
+  const allTags = $derived([...new Set(tasks.flatMap((t) => t.tags))].sort());
+  const visible = $derived(
+    tasks.filter((t) => (showDone || t.status === "open") && (!tagFilter || t.tags.includes(tagFilter))),
+  );
 
   async function run<T>(p: Promise<T>): Promise<T | undefined> {
     try {
@@ -80,12 +85,30 @@
     if (body !== t.body && (await run(commands.updateTask(t.id, toInput(t, { body }))))) await refresh();
   }
 
+  async function saveTags(t: Task, text: string) {
+    const tags = text.split(",").map((s) => s.trim()).filter(Boolean);
+    if (tags.join(",") !== t.tags.join(",") && (await run(commands.updateTask(t.id, toInput(t, { tags })))))
+      await refresh();
+  }
+
+  async function exportTasks() {
+    const path = await save({
+      filters: [
+        { name: "CSV", extensions: ["csv"] },
+        { name: "Markdown", extensions: ["md"] },
+      ],
+    });
+    if (!path) return;
+    const format = path.toLowerCase().endsWith(".md") ? "markdown" : "csv";
+    await run(commands.exportTasks(path, format, tagFilter || null));
+  }
+
   async function complete(t: Task) {
     if (await run(commands.completeTask(t.id))) await refresh();
   }
 
   function startDrag(e: PointerEvent, t: Task, i: number) {
-    if ((e.target as HTMLElement).closest("button, textarea")) return;
+    if ((e.target as HTMLElement).closest("button, textarea, input")) return;
     const p = pos(t, i);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     drag = { id: t.id, x: p.x, y: p.y, offX: e.clientX - p.x, offY: e.clientY - p.y };
@@ -143,7 +166,14 @@
     </div>
     <button type="submit">Add</button>
   </form>
-  <label><input type="checkbox" bind:checked={showDone} /> Show done</label>
+  <div class="tools">
+    <select bind:value={tagFilter} aria-label="Filter by tag">
+      <option value="">All tags</option>
+      {#each allTags as tag (tag)}<option value={tag}>{tag}</option>{/each}
+    </select>
+    <button type="button" onclick={exportTasks}>Export</button>
+    <label><input type="checkbox" bind:checked={showDone} /> Show done</label>
+  </div>
 </header>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -163,6 +193,7 @@
     >
       <h3>{t.title}</h3>
       <textarea placeholder="Notes" value={t.body} maxlength="5000" onchange={(e) => saveBody(t, e.currentTarget.value)} aria-label="Notes"></textarea>
+      <input class="tags" placeholder="tags, comma, separated" value={t.tags.join(", ")} maxlength="400" onchange={(e) => saveTags(t, e.currentTarget.value)} aria-label="Tags" />
       <footer>
         {#if due}<span class={due.cls}>{due.text}</span>{:else}<span></span>{/if}
         {#if t.status === "open"}<button onclick={() => complete(t)} aria-label="Mark done">✓</button>{/if}
@@ -188,6 +219,8 @@
   .card.done h3 { text-decoration: line-through; }
   h3 { margin: 0 0 6px; font-size: 15px; word-break: break-word; }
   textarea { flex: 1; min-height: 60px; background: transparent; border: none; resize: none; font: inherit; font-size: 13px; }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .tags { font-size: 12px; background: rgba(255,255,255,.5); border: none; margin-bottom: 4px; }
   footer { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
   .overdue { color: #b3261e; font-weight: 600; }
   .soon { color: #a15c00; font-weight: 600; }

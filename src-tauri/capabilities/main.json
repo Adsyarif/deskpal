@@ -3,5 +3,5 @@
   "identifier": "main",
   "description": "App windows: core events/window basics only. Overlay needs no extra OS permissions; click-through is driven from Rust.",
   "windows": ["main", "overlay", "board", "onboarding"],
-  "permissions": ["core:default", "core:window:allow-close"]
+  "permissions": ["core:default", "core:window:allow-close", "dialog:default"]
 }

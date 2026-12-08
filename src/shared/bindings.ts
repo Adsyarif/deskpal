@@ -29,6 +29,7 @@ export const commands = {
 	/**  The overlay reports where characters are; elsewhere clicks pass through. */
 	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
 	openWindow: (kind: WindowKind, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_window", { kind }, options),
+	exportTasks: (path: string, format: ExportFormat, tag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("export_tasks", { path, format, tag }, options),
 };
 
 /** Events */
@@ -101,6 +102,8 @@ export type DomainEvent = { type: "task_created"; id: string } | { type: "task_u
 
 /**  Frontend-facing wrapper around internal bus events (event name: `domain-event-msg`). */
 export type DomainEventMsg = DomainEvent;
+
+export type ExportFormat = "csv" | "markdown";
 
 /**  Overlay-relative rectangle in CSS (logical) pixels. */
 export type HitRect = {
