@@ -4,6 +4,7 @@
 pub mod events;
 pub mod export;
 pub mod models;
+pub mod pack;
 pub mod persona;
 pub mod rules;
 pub mod scheduler;

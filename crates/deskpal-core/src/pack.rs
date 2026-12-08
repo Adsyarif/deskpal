@@ -1,0 +1,265 @@
+//! Character pack manifest schema and cheap binary header probes. Pure: the
+//! importer (storage crate) owns all file handling.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::ValidationError;
+
+pub const PACK_STATES: [&str; 7] = ["idle", "walk", "talk", "alert", "happy", "sleep", "drag"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateSpec {
+    pub row: u32,
+    pub frames: u32,
+    pub fps: u32,
+    pub r#loop: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpriteSpec {
+    pub image: String,
+    pub frame_width: u32,
+    pub frame_height: u32,
+    pub columns: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capabilities {
+    pub can_walk: bool,
+    pub has_expressions: bool,
+    pub has_voice: bool,
+    pub can_sit_on_window: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackManifest {
+    pub manifest_version: u32,
+    pub id: String,
+    pub name: String,
+    pub renderer: String,
+    pub sprite: SpriteSpec,
+    pub states: BTreeMap<String, StateSpec>,
+    pub fallback_state: String,
+    pub anchor: Point,
+    pub bubble_offset: Point,
+    pub floor_mode: String,
+    pub capabilities: Capabilities,
+    /// state -> sound file name inside the pack.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sounds: BTreeMap<String, String>,
+}
+
+impl PackManifest {
+    /// Sheet rows implied by the states (highest used row + 1).
+    pub fn rows(&self) -> u32 {
+        self.states.values().map(|s| s.row).max().unwrap_or(0) + 1
+    }
+}
+
+fn err(field: &str, message: impl Into<String>) -> ValidationError {
+    ValidationError {
+        field: field.to_owned(),
+        message: message.into(),
+    }
+}
+
+fn in_range(field: &str, v: u32, lo: u32, hi: u32) -> Result<(), ValidationError> {
+    if (lo..=hi).contains(&v) {
+        Ok(())
+    } else {
+        Err(err(field, format!("must be {lo}..={hi}")))
+    }
+}
+
+/// A bare file name: no separators, no traversal, with the given extension.
+fn plain_file(field: &str, name: &str, ext: &str) -> Result<(), ValidationError> {
+    let ok = !name.is_empty()
+        && !name.contains(['/', '\\', ':'])
+        && !name.starts_with('.')
+        && name.to_ascii_lowercase().ends_with(ext);
+    if ok {
+        Ok(())
+    } else {
+        Err(err(field, format!("must be a plain *{ext} file name")))
+    }
+}
+
+pub fn validate_manifest(bytes: &[u8]) -> Result<PackManifest, ValidationError> {
+    let mut m: PackManifest =
+        serde_json::from_slice(bytes).map_err(|e| err("manifest", e.to_string()))?;
+    if m.manifest_version != 2 {
+        return Err(err("manifest_version", "must be 2"));
+    }
+    let id_ok = (3..=40).contains(&m.id.len())
+        && m.id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if !id_ok {
+        return Err(err("id", "must match ^[a-z0-9_]{3,40}$"));
+    }
+    if m.name.trim().is_empty() || m.name.chars().count() > 60 {
+        return Err(err("name", "must be 1..=60 characters"));
+    }
+    if m.renderer.is_empty() {
+        return Err(err("renderer", "required"));
+    }
+    plain_file("sprite.image", &m.sprite.image, ".png")?;
+    in_range("sprite.frame_width", m.sprite.frame_width, 16, 1024)?;
+    in_range("sprite.frame_height", m.sprite.frame_height, 16, 1024)?;
+    in_range("sprite.columns", m.sprite.columns, 1, 64)?;
+    if !PACK_STATES.contains(&m.fallback_state.as_str()) {
+        return Err(err("fallback_state", "must be a known state"));
+    }
+    if !m.states.contains_key("idle") {
+        return Err(err("states.idle", "idle state is required"));
+    }
+    for (name, s) in &m.states {
+        let f = |k: &str| format!("states.{name}.{k}");
+        if !PACK_STATES.contains(&name.as_str()) {
+            return Err(err(&format!("states.{name}"), "unknown state"));
+        }
+        in_range(&f("row"), s.row, 0, 63)?;
+        in_range(&f("frames"), s.frames, 1, m.sprite.columns)?;
+        in_range(&f("fps"), s.fps, 1, 60)?;
+        if let Some(d) = s.duration_ms {
+            in_range(&f("duration_ms"), d, 1, 60_000)?;
+        }
+    }
+    let (w, h) = (
+        m.sprite.columns * m.sprite.frame_width,
+        m.rows() * m.sprite.frame_height,
+    );
+    if w > 4096 || h > 4096 {
+        return Err(err("sprite", format!("sheet {w}x{h} exceeds 4096x4096")));
+    }
+    for (state, file) in &m.sounds {
+        if !PACK_STATES.contains(&state.as_str()) {
+            return Err(err(&format!("sounds.{state}"), "unknown state"));
+        }
+        plain_file(&format!("sounds.{state}"), file, ".wav")?;
+    }
+    // Fall back to the declared fallback state, or idle if that one is absent too.
+    let fill = m
+        .states
+        .get(&m.fallback_state)
+        .unwrap_or(&m.states["idle"])
+        .clone();
+    for s in PACK_STATES {
+        m.states.entry(s.to_owned()).or_insert_with(|| fill.clone());
+    }
+    Ok(m)
+}
+
+/// Width and height from a PNG IHDR chunk, or `None` if the header is not PNG.
+pub fn png_dims(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || bytes[..8] != *b"\x89PNG\r\n\x1a\n" || bytes[12..16] != *b"IHDR" {
+        return None;
+    }
+    let be = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+    Some((be(16), be(20)))
+}
+
+/// Duration of a canonical 44-byte-header PCM WAV.
+// shortcut: assumes `fmt ` then `data` chunks back to back (no LIST chunk), upgrade by walking RIFF chunks.
+pub fn wav_duration_ms(bytes: &[u8]) -> Option<u32> {
+    if bytes.len() < 44 || bytes[..4] != *b"RIFF" || bytes[8..12] != *b"WAVE" {
+        return None;
+    }
+    if bytes[12..16] != *b"fmt " || bytes[36..40] != *b"data" {
+        return None;
+    }
+    let le = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+    let (rate, size) = (le(28) as u64, le(40) as u64);
+    if rate == 0 {
+        return None;
+    }
+    u32::try_from(size * 1000 / rate).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+        let mut v = serde_json::json!({
+            "manifest_version": 2, "id": "my_pal", "name": "My Pal", "renderer": "sprite",
+            "sprite": {"image": "sheet.png", "frame_width": 128, "frame_height": 128, "columns": 4},
+            "states": {"idle": {"row": 0, "frames": 4, "fps": 4, "loop": true}},
+            "fallback_state": "idle",
+            "anchor": {"x": 64, "y": 120}, "bubble_offset": {"x": 0, "y": -4},
+            "floor_mode": "ground",
+            "capabilities": {"can_walk": true, "has_expressions": false, "has_voice": false, "can_sit_on_window": false}
+        });
+        edit(&mut v);
+        serde_json::to_vec(&v).unwrap()
+    }
+
+    #[test]
+    fn manifest_requires_idle() {
+        let b = manifest(|v| {
+            v["states"] =
+                serde_json::json!({"walk": {"row": 1, "frames": 4, "fps": 8, "loop": true}})
+        });
+        assert_eq!(validate_manifest(&b).unwrap_err().field, "states.idle");
+    }
+
+    #[test]
+    fn manifest_fills_missing_states() {
+        let m = validate_manifest(&manifest(|_| {})).unwrap();
+        for s in PACK_STATES {
+            assert_eq!(m.states[s], m.states["idle"], "{s}");
+        }
+    }
+
+    #[test]
+    fn manifest_rejects_bad_id() {
+        let b = manifest(|v| v["id"] = "Bad-Id".into());
+        assert_eq!(validate_manifest(&b).unwrap_err().field, "id");
+    }
+
+    #[test]
+    fn manifest_rejects_frame_out_of_range() {
+        let b = manifest(|v| v["sprite"]["frame_width"] = 8.into());
+        assert!(validate_manifest(&b).is_err());
+    }
+
+    #[test]
+    fn png_dims_reads_ihdr() {
+        let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+        b.extend_from_slice(&13u32.to_be_bytes());
+        b.extend_from_slice(b"IHDR");
+        b.extend_from_slice(&512u32.to_be_bytes());
+        b.extend_from_slice(&896u32.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0]);
+        assert_eq!(b.len(), 29);
+        assert_eq!(png_dims(&b), Some((512, 896)));
+        assert_eq!(png_dims(b"garbage garbage garbage garbage"), None);
+    }
+
+    #[test]
+    fn wav_duration() {
+        let mut b = b"RIFF".to_vec();
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&[1, 0, 1, 0]);
+        b.extend_from_slice(&8000u32.to_le_bytes());
+        b.extend_from_slice(&16000u32.to_le_bytes());
+        b.extend_from_slice(&[2, 0, 16, 0]);
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&32000u32.to_le_bytes());
+        assert_eq!(b.len(), 44);
+        assert_eq!(wav_duration_ms(&b), Some(2000));
+        assert_eq!(wav_duration_ms(b"nope"), None);
+    }
+}

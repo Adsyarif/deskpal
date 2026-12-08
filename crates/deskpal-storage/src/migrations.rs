@@ -9,6 +9,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_init_deskpal.sql"),
     include_str!("../migrations/002_seed_defaults.sql"),
     include_str!("../migrations/003_backup_history.sql"),
+    include_str!("../migrations/004_character_packs.sql"),
 ];
 
 pub const SUPPORTED_VERSION: u32 = MIGRATIONS.len() as u32;

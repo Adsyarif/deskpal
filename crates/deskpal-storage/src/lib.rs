@@ -24,6 +24,8 @@ pub enum StorageError {
     NotFound(String),
     #[error("backup failed: {0}")]
     Backup(String),
+    #[error("{0}")]
+    Constraint(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

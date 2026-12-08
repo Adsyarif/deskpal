@@ -41,6 +41,7 @@ impl From<StorageError> for IpcError {
             StorageError::NotFound(_) => "not_found",
             StorageError::SchemaMismatch { .. } => "schema_mismatch",
             StorageError::Backup(_) => "backup",
+            StorageError::Constraint(_) => "constraint",
             StorageError::Sqlite(rusqlite_err)
                 if rusqlite_err.sqlite_error_code()
                     == Some(deskpal_storage::rusqlite::ErrorCode::ConstraintViolation) =>

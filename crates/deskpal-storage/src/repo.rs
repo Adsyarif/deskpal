@@ -484,3 +484,64 @@ pub fn log_event(conn: &Connection, kind: &str, payload: &Value) -> Result<()> {
 pub fn prune_event_logs(conn: &Connection, cutoff: &str) -> Result<usize> {
     Ok(conn.execute("DELETE FROM event_logs WHERE created_at < ?1", [cutoff])?)
 }
+
+// ---- character packs ----------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackRow {
+    pub id: String,
+    pub name: String,
+    pub renderer: String,
+    pub version: u32,
+    pub has_voice: bool,
+    pub installed_at: String,
+}
+
+pub fn insert_pack(conn: &Connection, p: &PackRow) -> Result<()> {
+    conn.execute(
+        "INSERT INTO character_packs (id, name, renderer, version, has_voice, installed_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            p.id,
+            p.name,
+            p.renderer,
+            p.version,
+            p.has_voice,
+            p.installed_at
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn list_packs(conn: &Connection) -> Result<Vec<PackRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, renderer, version, has_voice, installed_at FROM character_packs ORDER BY name, id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(PackRow {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            renderer: r.get(2)?,
+            version: r.get(3)?,
+            has_voice: r.get(4)?,
+            installed_at: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn delete_pack(conn: &Connection, id: &str) -> Result<()> {
+    // pack_id has no FK (the built-in pack is not a row), so check explicitly.
+    let used: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM character_instances WHERE pack_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if used {
+        return Err(StorageError::Constraint("pack in use".into()));
+    }
+    match conn.execute("DELETE FROM character_packs WHERE id = ?1", [id])? {
+        0 => Err(not_found("pack", id)),
+        _ => Ok(()),
+    }
+}
