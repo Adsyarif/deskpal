@@ -61,8 +61,8 @@
           <tr>
             <td><label for="hk-{action}">{t(loc.current, LABELS[action])}</label></td>
             <td>
-              <input id="hk-{action}" bind:value={draft[action]} aria-invalid={!!fieldErrors[action]} />
-              {#if fieldErrors[action]}<div class="error" role="alert">{fieldErrors[action]}</div>{/if}
+              <input id="hk-{action}" bind:value={draft[action]} aria-invalid={!!fieldErrors[action]} aria-describedby={fieldErrors[action] ? `hk-${action}-err` : undefined} />
+              {#if fieldErrors[action]}<div id="hk-{action}-err" class="error" role="alert">{fieldErrors[action]}</div>{/if}
             </td>
             <td>
               {#if s?.kind === "registered"}<span class="chip ok">{t(loc.current, "hotkeys.registered")}</span>

@@ -9,6 +9,7 @@
   const loc = createLocale();
 
   const COLORS = ["#FFE680", "#FFB3C7", "#B8E0FF", "#C5F0B8", "#E3C8FF"];
+  const COLOR_NAMES = ["yellow", "pink", "blue", "green", "purple"] as const;
   const CARD_W = 200;
 
   let tasks = $state<Task[]>([]);
@@ -164,8 +165,8 @@
     <input placeholder={tr(loc.current, "board.new_note")} bind:value={title} maxlength="200" required aria-label={tr(loc.current, "board.title")} />
     <input type="datetime-local" bind:value={deadline} aria-label={tr(loc.current, "board.deadline")} />
     <div class="swatches" role="radiogroup" aria-label={tr(loc.current, "board.color")}>
-      {#each COLORS as c (c)}
-        <button type="button" class="swatch" class:sel={c === color} style:background={c} aria-label={c} aria-checked={c === color} role="radio" onclick={() => (color = c)}></button>
+      {#each COLORS as c, ci (c)}
+        <button type="button" class="swatch" class:sel={c === color} style:background={c} aria-label={tr(loc.current, `board.color.${COLOR_NAMES[ci]}`)} aria-checked={c === color} role="radio" onclick={() => (color = c)}></button>
       {/each}
     </div>
     <button type="submit">{tr(loc.current, "board.add")}</button>
@@ -226,8 +227,8 @@
   .tools { display: flex; gap: 8px; align-items: center; }
   .tags { font-size: 12px; background: rgba(255,255,255,.5); border: none; margin-bottom: 4px; }
   footer { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
-  .overdue { color: #b3261e; font-weight: 600; }
-  .soon { color: #a15c00; font-weight: 600; }
+  .overdue { color: #8c1d18; font-weight: 600; }
+  .soon { color: #7a4500; font-weight: 600; }
   .error { color: #b3261e; margin: 8px 16px; }
-  .empty { padding: 24px; color: #777; }
+  .empty { padding: 24px; color: #595959; }
 </style>

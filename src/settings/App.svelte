@@ -19,7 +19,6 @@
   let rules = $state<WellbeingRule[]>([]);
   let tasks = $state<Task[]>([]);
   let error = $state("");
-  let lastEvent = $state("");
 
   let snoozedUntil = $derived.by(() => {
     const d = settings?.snooze_until ? new Date(settings.snooze_until) : null;
@@ -86,7 +85,6 @@
   onMount(() => {
     refresh();
     const unlisten = events.domainEventMsg.listen((e) => {
-      lastEvent = JSON.stringify(e.payload);
       if (e.payload.type === "setting_changed") refresh();
     });
     // Tray "hotkey conflict" item jumps straight to the Hotkeys tab.
@@ -112,9 +110,9 @@
     <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>{t(locale.current, "settings.tab.backup")}</button>
   </p>
 
-  {#if tab === "general"}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if lastEvent}<p class="muted">{t(locale.current, "settings.last_event")} <code>{lastEvent}</code></p>{/if}
+
+  {#if tab === "general"}
 
   <section>
     <h2>{t(locale.current, "settings.heading")}</h2>
@@ -167,7 +165,7 @@
   <section>
     <h2>{t(locale.current, "settings.tasks")}</h2>
     <form onsubmit={addTask}>
-      <input placeholder={t(locale.current, "settings.task_title")} bind:value={title} aria-label={t(locale.current, "settings.task_title")} />
+      <input placeholder={t(locale.current, "settings.task_title")} bind:value={title} maxlength="200" required aria-label={t(locale.current, "settings.task_title")} />
       <input type="datetime-local" bind:value={deadline} aria-label={t(locale.current, "settings.deadline")} />
       <button type="submit">{t(locale.current, "settings.add")}</button>
     </form>
@@ -202,8 +200,7 @@
   li { margin: 0.3rem 0; }
   .done { opacity: 0.5; text-decoration: line-through; }
   .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: middle; }
-  .muted { color: #666; font-size: 0.9em; }
   .error { color: #b00020; }
-  .active { font-weight: bold; }
+  .active { font-weight: bold; text-decoration: underline; text-underline-offset: 4px; }
   small { color: #666; margin-left: 0.5rem; }
 </style>
