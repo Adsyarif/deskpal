@@ -1,6 +1,7 @@
 //! DeskPal domain core: shared models, input validation and the internal event bus.
 //! Kept free of Tauri and SQLite so it can be unit-tested and reused by every crate.
 
+pub mod audio;
 pub mod events;
 pub mod export;
 pub mod hotkeys;

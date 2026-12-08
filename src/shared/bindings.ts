@@ -53,6 +53,8 @@ export const events = {
 };
 
 /* Types */
+export type AudioMode = "sequential" | "overlap";
+
 export type BackupHistoryRow = BackupHistoryRow_Serialize | BackupHistoryRow_Deserialize;
 
 export type BackupHistoryRow_Deserialize = {
@@ -274,6 +276,7 @@ export type SettingsPatch_Deserialize = {
 	locale?: Locale | null,
 	global_mute?: boolean | null,
 	master_volume?: number | null,
+	audio_mode?: AudioMode | null,
 	reminders_paused?: boolean | null,
 	onboarding_done?: boolean | null,
 	snooze_until?: string | null,
@@ -286,6 +289,7 @@ export type SettingsPatch_Serialize = {
 	locale: Locale | null,
 	global_mute: boolean | null,
 	master_volume: number | null,
+	audio_mode: AudioMode | null,
 	reminders_paused: boolean | null,
 	onboarding_done: boolean | null,
 	snooze_until: string | null,
@@ -298,6 +302,7 @@ export type Settings_Deserialize = {
 	locale: Locale,
 	global_mute: boolean,
 	master_volume: number | null,
+	audio_mode: AudioMode,
 	reminders_paused: boolean,
 	onboarding_done: boolean,
 	/**  RFC 3339 UTC; reminders stay quiet until then. */
@@ -309,6 +314,7 @@ export type Settings_Serialize = {
 	locale: Locale,
 	global_mute: boolean,
 	master_volume: number | null,
+	audio_mode: AudioMode,
 	reminders_paused: boolean,
 	onboarding_done: boolean,
 	/**  RFC 3339 UTC; reminders stay quiet until then. */
