@@ -2,9 +2,11 @@
 //! plus the `DomainEventMsg` event forwarded from the internal bus.
 
 use deskpal_core::models::{
-    CharacterInstance, PositionUpdate, Settings, SettingsPatch, Task, TaskInput, WellbeingRule,
-    WellbeingRuleUpdate,
+    CharacterInstance, Persona, PositionUpdate, Role, Settings, SettingsPatch, Task, TaskInput,
+    WellbeingRule, WellbeingRuleUpdate,
 };
+use deskpal_core::persona::{self, PersonaTemplates};
+use deskpal_core::rules::{self, RoleRule};
 use deskpal_core::{validation, DomainEvent, ValidationError};
 use deskpal_storage::{repo, StorageError};
 use serde::{Deserialize, Serialize};
@@ -195,6 +197,160 @@ pub async fn list_personas(state: State<'_, AppState>) -> IpcResult<Vec<PersonaS
             description: p.description,
         })
         .collect())
+}
+
+// ---- custom roles & personas --------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct RoleView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub rules: Vec<RoleRule>,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+pub struct RoleInput {
+    pub name: String,
+    pub description: String,
+    pub rules: Vec<RoleRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PersonaView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub templates: PersonaTemplates,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+pub struct PersonaInput {
+    pub name: String,
+    pub description: String,
+    pub templates: PersonaTemplates,
+}
+
+fn clean_name(name: &str) -> Result<&str, ValidationError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(ValidationError {
+            field: "name".into(),
+            message: "must be 1-60 characters".into(),
+        });
+    }
+    Ok(name)
+}
+
+fn internal(e: serde_json::Error) -> IpcError {
+    tracing::error!(error = %e, "stored JSON conversion failed");
+    IpcError {
+        code: "internal".into(),
+        message: "Internal storage error".into(),
+        field: None,
+    }
+}
+
+fn role_view(r: Role) -> IpcResult<RoleView> {
+    Ok(RoleView {
+        // shortcut: a stored role with invalid rules is shown with no rules, fix by re-saving it.
+        rules: rules::parse_rules(&r.rules).unwrap_or_default(),
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        is_custom: r.is_custom,
+    })
+}
+
+fn persona_view(p: Persona) -> IpcResult<PersonaView> {
+    Ok(PersonaView {
+        templates: serde_json::from_value(p.dialogue_templates).map_err(internal)?,
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        is_custom: p.is_custom,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_roles(state: State<'_, AppState>) -> IpcResult<Vec<RoleView>> {
+    state
+        .db
+        .read(repo::list_roles)?
+        .into_iter()
+        .map(role_view)
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_role(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    input: RoleInput,
+) -> IpcResult<RoleView> {
+    let name = clean_name(&input.name)?;
+    rules::validate_rules(&input.rules)?;
+    let json = serde_json::to_value(&input.rules).map_err(internal)?;
+    let role = state.db.write(|c| match &id {
+        Some(id) => repo::update_custom_role(c, id, name, input.description.trim(), &json),
+        None => repo::create_custom_role(c, name, input.description.trim(), &json),
+    })?;
+    state.bus.publish(DomainEvent::RoleChanged {
+        id: role.id.clone(),
+    });
+    role_view(role)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_role(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state.db.write(|c| repo::delete_custom_role(c, &id))?;
+    state.bus.publish(DomainEvent::RoleChanged { id });
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_persona(state: State<'_, AppState>, id: String) -> IpcResult<PersonaView> {
+    let p = state
+        .db
+        .read(repo::list_personas)?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| StorageError::NotFound(format!("persona '{id}'")))?;
+    persona_view(p)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_persona(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    input: PersonaInput,
+) -> IpcResult<PersonaView> {
+    let name = clean_name(&input.name)?;
+    persona::validate_templates(&input.templates)?;
+    let json = serde_json::to_value(&input.templates).map_err(internal)?;
+    let p = state.db.write(|c| match &id {
+        Some(id) => repo::update_custom_persona(c, id, name, input.description.trim(), &json),
+        None => repo::create_custom_persona(c, name, input.description.trim(), &json),
+    })?;
+    state
+        .bus
+        .publish(DomainEvent::PersonaChanged { id: p.id.clone() });
+    persona_view(p)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_persona(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state.db.write(|c| repo::delete_custom_persona(c, &id))?;
+    state.bus.publish(DomainEvent::PersonaChanged { id });
+    Ok(())
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]

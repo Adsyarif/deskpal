@@ -8,8 +8,10 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::models::{Task, TaskStatus, WellbeingKind, WellbeingRule};
+use crate::rules::RoleSpec;
 
 pub const DUE_SOON_MINUTES: i64 = 15;
+pub const DAILY_WINDOW_HOURS: i64 = 3;
 pub const TASK_START_GRACE_MINUTES: i64 = 10;
 pub const OVERDUE_REPEAT_MINUTES: i64 = 60;
 /// Anti-spam: minimum gap between two lines from the same character.
@@ -34,33 +36,13 @@ pub struct Reminder {
     pub priority: u8,
 }
 
-/// Which built-in roles the character has.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RoleSet {
-    pub admin: bool,
-    pub deadline: bool,
-    pub wellness: bool,
-}
-
-impl RoleSet {
-    // shortcut: maps built-in role ids only; interpret role JSON rules when the Custom Role Builder lands (Phase 3).
-    pub fn from_ids(ids: &[String]) -> Self {
-        let has = |id: &str| ids.iter().any(|r| r == id);
-        Self {
-            admin: has("role_admin"),
-            deadline: has("role_deadline"),
-            wellness: has("role_wellness"),
-        }
-    }
-}
-
 pub struct Context<'a> {
     pub now: DateTime<Utc>,
     pub local_date: NaiveDate,
     pub local_time: NaiveTime,
     pub idle_seconds: u64,
     pub paused: bool,
-    pub roles: RoleSet,
+    pub roles: RoleSpec,
     pub tasks: &'a [Task],
     pub rules: &'a [WellbeingRule],
 }
@@ -98,10 +80,8 @@ impl Scheduler {
         }
 
         let mut cands = Vec::new();
-        if ctx.roles.deadline {
-            self.task_candidates(ctx, &mut cands);
-        }
-        if ctx.roles.wellness {
+        self.task_candidates(ctx, &mut cands);
+        if ctx.roles.wellbeing {
             for r in ctx
                 .rules
                 .iter()
@@ -119,11 +99,12 @@ impl Scheduler {
                 }
             }
         }
-        if ctx.roles.admin {
-            let start = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
-            let end = NaiveTime::from_hms_opt(12, 0, 0).unwrap();
+        if let Some(start) = ctx.roles.daily_at {
+            let end = start
+                .overflowing_add_signed(Duration::hours(DAILY_WINDOW_HOURS))
+                .0;
             let key = format!("daily:{}", ctx.local_date);
-            if ctx.local_time >= start && ctx.local_time < end && !self.fired.contains_key(&key) {
+            if in_range(start, end, ctx.local_time) && !self.fired.contains_key(&key) {
                 cands.push(Candidate {
                     key,
                     wellbeing: None,
@@ -149,21 +130,27 @@ impl Scheduler {
                 let left = dl - ctx.now;
                 // Keys include the timestamp so editing a deadline re-arms the alert.
                 if left <= Duration::zero() {
-                    let key = format!("overdue:{}:{}", t.id, dl);
-                    let repeat = Duration::minutes(OVERDUE_REPEAT_MINUTES);
-                    if self.fired.get(&key).is_none_or(|f| ctx.now - *f >= repeat) {
-                        out.push(Candidate {
-                            key,
-                            wellbeing: None,
-                            reminder: line(
-                                "task_overdue",
-                                title.clone(),
-                                Some(0),
-                                priority::OVERDUE,
-                            ),
-                        });
+                    if ctx.roles.overdue {
+                        let key = format!("overdue:{}:{}", t.id, dl);
+                        let repeat = Duration::minutes(OVERDUE_REPEAT_MINUTES);
+                        if self.fired.get(&key).is_none_or(|f| ctx.now - *f >= repeat) {
+                            out.push(Candidate {
+                                key,
+                                wellbeing: None,
+                                reminder: line(
+                                    "task_overdue",
+                                    title.clone(),
+                                    Some(0),
+                                    priority::OVERDUE,
+                                ),
+                            });
+                        }
                     }
-                } else if left <= Duration::minutes(DUE_SOON_MINUTES) {
+                } else if ctx
+                    .roles
+                    .due_soon_minutes
+                    .is_some_and(|m| left <= Duration::minutes(m))
+                {
                     let key = format!("due_soon:{}:{}", t.id, dl);
                     if !self.fired.contains_key(&key) {
                         let mins = (left.num_seconds() + 59) / 60;
@@ -182,7 +169,8 @@ impl Scheduler {
             }
             if let Some(st) = t.start_at.as_deref().and_then(parse) {
                 let key = format!("start:{}:{}", t.id, st);
-                if st <= ctx.now
+                if ctx.roles.task_start
+                    && st <= ctx.now
                     && ctx.now - st < Duration::minutes(TASK_START_GRACE_MINUTES)
                     && !self.fired.contains_key(&key)
                 {
@@ -234,6 +222,11 @@ pub fn in_window(from: &str, to: &str, t: NaiveTime) -> bool {
     ) else {
         return false;
     };
+    in_range(f, e, t)
+}
+
+/// `from..to` window on the clock; `from > to` wraps past midnight.
+fn in_range(f: NaiveTime, e: NaiveTime, t: NaiveTime) -> bool {
     if f <= e {
         t >= f && t < e
     } else {
@@ -266,10 +259,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const ALL: RoleSet = RoleSet {
-        admin: true,
-        deadline: true,
-        wellness: true,
+    const ALL: RoleSpec = RoleSpec {
+        daily_at: NaiveTime::from_hms_opt(9, 0, 0),
+        task_start: true,
+        due_soon_minutes: Some(15),
+        overdue: true,
+        wellbeing: true,
     };
 
     fn at(h: u32, m: u32) -> DateTime<Utc> {
@@ -320,8 +315,8 @@ mod tests {
             local_time: now.time(),
             idle_seconds: idle,
             paused: false,
-            roles: RoleSet {
-                admin: false,
+            roles: RoleSpec {
+                daily_at: None,
                 ..ALL
             },
             tasks,
@@ -410,8 +405,10 @@ mod tests {
         c.paused = true;
         assert_eq!(s.tick(&c), None);
         c.paused = false;
-        c.roles = RoleSet {
-            deadline: false,
+        c.roles = RoleSpec {
+            task_start: false,
+            due_soon_minutes: None,
+            overdue: false,
             ..ALL
         };
         assert_eq!(s.tick(&c).unwrap().line, "daily_planning_prompt");
@@ -423,6 +420,21 @@ mod tests {
             None,
             "daily prompt once per day"
         );
+    }
+
+    #[test]
+    fn custom_due_soon_window() {
+        let tasks = [task("a", None, Some("2026-03-02T10:45:00.000Z"))];
+        let c = |mins| Context {
+            roles: RoleSpec {
+                due_soon_minutes: Some(mins),
+                ..ctx(at(10, 0), 0, &tasks, &[]).roles
+            },
+            ..ctx(at(10, 0), 0, &tasks, &[])
+        };
+        let r = Scheduler::default().tick(&c(60)).unwrap();
+        assert_eq!(r.line, "task_due_soon");
+        assert_eq!(Scheduler::default().tick(&c(15)), None);
     }
 
     #[test]

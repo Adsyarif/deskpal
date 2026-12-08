@@ -3,6 +3,8 @@
 
 pub mod events;
 pub mod models;
+pub mod persona;
+pub mod rules;
 pub mod scheduler;
 pub mod validation;
 
