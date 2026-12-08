@@ -255,6 +255,7 @@ fn update_character_replaces_persona_and_roles() {
         repo::update_character(
             c,
             &ch.id,
+            "pal_classic",
             "Mochi",
             "persona_calm",
             &["role_deadline".into(), "role_wellness".into()],
@@ -268,7 +269,7 @@ fn update_character_replaces_persona_and_roles() {
     );
     assert_eq!(got.role_ids, vec!["role_deadline", "role_wellness"]);
     let err = db
-        .write(|c| repo::update_character(c, "missing", "x", "persona_calm", &[]))
+        .write(|c| repo::update_character(c, "missing", "pal_classic", "x", "persona_calm", &[]))
         .unwrap_err();
     assert!(matches!(err, StorageError::NotFound(_)));
 }

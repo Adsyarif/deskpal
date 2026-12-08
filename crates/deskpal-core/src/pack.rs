@@ -97,6 +97,14 @@ pub fn is_plain_name(name: &str) -> bool {
         && !reserved
 }
 
+/// `^[a-z0-9_]{3,40}$`
+pub fn is_valid_pack_id(id: &str) -> bool {
+    (3..=40).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 /// A bare file name with the given extension.
 fn plain_file(field: &str, name: &str, ext: &str) -> Result<(), ValidationError> {
     if is_plain_name(name) && name.to_ascii_lowercase().ends_with(ext) {
@@ -112,11 +120,7 @@ pub fn validate_manifest(bytes: &[u8]) -> Result<PackManifest, ValidationError> 
     if m.manifest_version != 2 {
         return Err(err("manifest_version", "must be 2"));
     }
-    let id_ok = (3..=40).contains(&m.id.len())
-        && m.id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    if !id_ok {
+    if !is_valid_pack_id(&m.id) {
         return Err(err("id", "must match ^[a-z0-9_]{3,40}$"));
     }
     if m.name.trim().is_empty() || m.name.chars().count() > 60 {

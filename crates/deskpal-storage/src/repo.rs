@@ -245,14 +245,15 @@ pub fn list_characters(conn: &Connection) -> Result<Vec<CharacterInstance>> {
 pub fn update_character(
     conn: &Connection,
     id: &str,
+    pack_id: &str,
     display_name: &str,
     persona_id: &str,
     role_ids: &[String],
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     let n = tx.execute(
-        "UPDATE character_instances SET display_name = ?2, persona_id = ?3, updated_at = ?4 WHERE id = ?1",
-        params![id, display_name, persona_id, now_utc()],
+        "UPDATE character_instances SET pack_id = ?2, display_name = ?3, persona_id = ?4, updated_at = ?5 WHERE id = ?1",
+        params![id, pack_id, display_name, persona_id, now_utc()],
     )?;
     if n == 0 {
         return Err(not_found("character", id));

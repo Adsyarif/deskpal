@@ -2,6 +2,7 @@
 
 mod idle;
 mod ipc;
+mod packs_protocol;
 mod reminders;
 mod tray;
 mod windows;
@@ -19,6 +20,7 @@ pub struct AppState {
     pub db: Db,
     pub bus: EventBus,
     pub hit_regions: Mutex<Vec<ipc::HitRect>>,
+    pub packs_dir: std::path::PathBuf,
 }
 
 fn specta_builder() -> Builder<tauri::Wry> {
@@ -49,6 +51,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::export_backup,
             ipc::import_backup,
             ipc::list_backup_history,
+            ipc::list_packs,
+            ipc::import_pack,
+            ipc::delete_pack,
+            ipc::create_character,
         ])
         .events(collect_events![ipc::DomainEventMsg, ipc::CharacterEvent])
 }
@@ -75,6 +81,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
+        .register_uri_scheme_protocol("pack", packs_protocol::handle)
         .setup(move |app| {
             builder.mount_events(app);
 
@@ -84,6 +91,9 @@ pub fn run() {
             tracing::info!(path = %db_path.display(), "opening database");
             // A schema-mismatch error aborts startup without touching the file.
             let db = Db::open(&db_path)?;
+            let packs_dir = dir.join("packs");
+            std::fs::create_dir_all(&packs_dir)?;
+            packs_protocol::clean_staging(&packs_dir);
 
             let bus = EventBus::default();
             let mut rx = bus.subscribe();
@@ -116,6 +126,7 @@ pub fn run() {
                 db,
                 bus,
                 hit_regions: Mutex::new(Vec::new()),
+                packs_dir,
             });
             let handle = app.handle();
             tray::create(handle, &settings)?;

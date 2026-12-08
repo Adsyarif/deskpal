@@ -26,8 +26,19 @@ export interface CharacterRenderer {
   dispose(): void;
 }
 
-export async function loadPack(packId: string): Promise<{ manifest: PackManifest; base: string }> {
-  const base = `/packs/${encodeURIComponent(packId)}/`;
+export const BUILTIN_PACK = "pal_classic";
+
+/** URL base for a pack: installed packs come from the `pack` scheme, anything else falls back to the built-in. */
+export function resolvePackBase(packId: string, installed: string[]): string {
+  if (packId !== BUILTIN_PACK && installed.includes(packId)) {
+    // shortcut: Windows URL form only (pack://localhost/ elsewhere), add a platform check if we ship macOS/Linux.
+    return `http://pack.localhost/${encodeURIComponent(packId)}/`;
+  }
+  return `/packs/${BUILTIN_PACK}/`;
+}
+
+export async function loadPack(packId: string, installed: string[]): Promise<{ manifest: PackManifest; base: string }> {
+  const base = resolvePackBase(packId, installed);
   const res = await fetch(base + "manifest.json");
   if (!res.ok) throw new Error(`pack ${packId}: manifest ${res.status}`);
   return { manifest: (await res.json()) as PackManifest, base };

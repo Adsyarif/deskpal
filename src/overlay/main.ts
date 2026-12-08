@@ -1,7 +1,7 @@
 import { commands, events, type CharacterInstance, type HitRect } from "../shared/bindings";
 import { describeError } from "../shared/errors";
 import { clampPosition, placeBubble } from "./bubble";
-import { createRenderer, loadPack, type CharacterRenderer } from "./renderer";
+import { BUILTIN_PACK, createRenderer, loadPack, type CharacterRenderer, type PackManifest } from "./renderer";
 import { StateMachine, isCharState } from "./state_machine";
 
 const BUBBLE_MS = 6000;
@@ -36,9 +36,20 @@ function place(p: Pal) {
   p.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
 }
 
-async function createPal(data: CharacterInstance, index: number): Promise<Pal> {
-  const { manifest, base } = await loadPack(data.pack_id);
-  const renderer = await createRenderer(manifest, base, data.scale ?? 1);
+async function loadVisual(packId: string, installed: string[], scale: number) {
+  const { manifest, base } = await loadPack(packId, installed);
+  return { manifest, renderer: await createRenderer(manifest, base, scale) };
+}
+
+async function createPal(data: CharacterInstance, index: number, installed: string[]): Promise<Pal> {
+  let v: { manifest: PackManifest; renderer: CharacterRenderer };
+  try {
+    v = await loadVisual(data.pack_id, installed, data.scale ?? 1);
+  } catch (err) {
+    console.error(`pack ${data.pack_id} failed, using ${BUILTIN_PACK}:`, err);
+    v = await loadVisual(BUILTIN_PACK, [], data.scale ?? 1);
+  }
+  const { manifest, renderer } = v;
   const el = document.createElement("div");
   el.className = "char";
   el.appendChild(renderer.canvas);
@@ -158,7 +169,13 @@ async function load() {
   }
   pals = [];
   const chars = (await commands.getCharacterInstances()).filter((c) => c.is_visible);
-  const created = await Promise.allSettled(chars.map(createPal));
+  let installed: string[] = [];
+  try {
+    installed = (await commands.listPacks()).map((p) => p.id);
+  } catch (err) {
+    console.error(describeError(err)); // every character falls back to the built-in pack
+  }
+  const created = await Promise.allSettled(chars.map((c, i) => createPal(c, i, installed)));
   for (const r of created) {
     if (r.status === "fulfilled") pals.push(r.value);
     else console.error("character failed to load:", r.reason);
@@ -178,7 +195,7 @@ async function main() {
     }
   });
   await events.domainEventMsg.listen(({ payload }) => {
-    if (payload.type === "character_updated") void load();
+    if (payload.type === "character_updated" || payload.type === "pack_changed") void load();
   });
   window.addEventListener("resize", () => {
     for (const p of pals) {
