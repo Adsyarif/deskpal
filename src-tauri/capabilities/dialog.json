@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dialog",
+  "description": "File dialogs for export/backup.",
+  "windows": ["main", "board"],
+  "permissions": ["dialog:default"]
+}

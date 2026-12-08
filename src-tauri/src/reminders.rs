@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use chrono::{Local, Utc};
 use deskpal_core::models::{Locale, Settings};
-use deskpal_core::scheduler::{self, Context, RoleSet, Scheduler, IDLE_THRESHOLD_SECONDS};
+use deskpal_core::rules::{self, RoleSpec};
+use deskpal_core::scheduler::{self, Context, Scheduler, IDLE_THRESHOLD_SECONDS};
 use deskpal_storage::repo;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
@@ -41,9 +42,10 @@ pub async fn run(app: AppHandle) {
                 repo::list_wellbeing_rules(c)?,
                 repo::get_settings(c)?,
                 repo::list_personas(c)?,
+                repo::list_roles(c)?,
             ))
         });
-        let (chars, tasks, rules, settings, personas) = match data {
+        let (chars, tasks, rules, settings, personas, roles) = match data {
             Ok(d) => d,
             Err(e) => {
                 tracing::error!(error = %e, "reminder tick failed to read data");
@@ -56,7 +58,22 @@ pub async fn run(app: AppHandle) {
             Locale::Id => "id",
         };
         let now = Utc::now();
+        let snooze_until = settings
+            .snooze_until
+            .as_deref()
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .map(|d| d.with_timezone(&Utc));
         let local = Local::now();
+        let specs: HashMap<&str, RoleSpec> = roles
+            .iter()
+            .filter_map(|r| match rules::parse_rules(&r.rules) {
+                Ok(rr) => Some((r.id.as_str(), rules::merge(&rr))),
+                Err(e) => {
+                    tracing::warn!(role = %r.id, error = %e, "skipping invalid role rules");
+                    None
+                }
+            })
+            .collect();
         schedulers.retain(|id, _| chars.iter().any(|c| &c.id == id));
 
         for ch in chars.iter().filter(|c| c.is_visible) {
@@ -66,7 +83,8 @@ pub async fn run(app: AppHandle) {
                 local_time: local.time(),
                 idle_seconds,
                 paused: settings.reminders_paused,
-                roles: RoleSet::from_ids(&ch.role_ids),
+                snooze_until,
+                roles: merge_specs(&ch.role_ids, &specs),
                 tasks: &tasks,
                 rules: &rules,
             };
@@ -103,4 +121,19 @@ fn emit(app: &AppHandle, character_id: Option<String>, state: &str, text: String
     if let Err(e) = ev.emit(app) {
         tracing::warn!(error = %e, "failed to emit character event");
     }
+}
+
+fn merge_specs(ids: &[String], specs: &HashMap<&str, RoleSpec>) -> RoleSpec {
+    ids.iter()
+        .filter_map(|id| specs.get(id.as_str()))
+        .fold(RoleSpec::default(), |a, b| RoleSpec {
+            daily_at: match (a.daily_at, b.daily_at) {
+                (Some(x), Some(y)) => Some(x.min(y)),
+                (x, y) => x.or(y),
+            },
+            task_start: a.task_start || b.task_start,
+            due_soon_minutes: a.due_soon_minutes.max(b.due_soon_minutes),
+            overdue: a.overdue || b.overdue,
+            wellbeing: a.wellbeing || b.wellbeing,
+        })
 }

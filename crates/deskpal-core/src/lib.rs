@@ -2,8 +2,12 @@
 //! Kept free of Tauri and SQLite so it can be unit-tested and reused by every crate.
 
 pub mod events;
+pub mod export;
 pub mod models;
+pub mod persona;
+pub mod rules;
 pub mod scheduler;
+pub mod snap;
 pub mod validation;
 
 pub use events::{DomainEvent, EventBus};

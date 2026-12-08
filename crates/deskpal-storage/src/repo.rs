@@ -24,6 +24,34 @@ fn not_found(what: &str, id: &str) -> StorageError {
     StorageError::NotFound(format!("{what} '{id}'"))
 }
 
+// ---- backup history ---------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupHistoryRow {
+    pub kind: String,
+    pub file_name: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub created_at: String,
+}
+
+/// Newest first; `id` breaks ties between rows logged in the same millisecond.
+pub fn list_backup_history(conn: &Connection, limit: u32) -> Result<Vec<BackupHistoryRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT kind, file_name, status, error, created_at FROM backup_history          ORDER BY created_at DESC, id DESC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit], |r| {
+        Ok(BackupHistoryRow {
+            kind: r.get(0)?,
+            file_name: r.get(1)?,
+            status: r.get(2)?,
+            error: r.get(3)?,
+            created_at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 // ---- personas & roles -------------------------------------------------------
 
 pub fn list_personas(conn: &Connection) -> Result<Vec<Persona>> {
@@ -63,6 +91,94 @@ pub fn list_roles(conn: &Connection) -> Result<Vec<Role>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn create_custom_role(
+    conn: &Connection,
+    name: &str,
+    description: &str,
+    rules: &Value,
+) -> Result<Role> {
+    let id = format!("role_custom_{}", uuid::Uuid::new_v4());
+    conn.execute(
+        "INSERT INTO roles (id, name, description, rules, is_custom) VALUES (?1, ?2, ?3, ?4, 1)",
+        params![id, name, description, rules.to_string()],
+    )?;
+    custom_role(conn, &id)
+}
+
+pub fn update_custom_role(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    description: &str,
+    rules: &Value,
+) -> Result<Role> {
+    match conn.execute(
+        "UPDATE roles SET name = ?2, description = ?3, rules = ?4 WHERE id = ?1 AND is_custom = 1",
+        params![id, name, description, rules.to_string()],
+    )? {
+        0 => Err(not_found("role", id)),
+        _ => custom_role(conn, id),
+    }
+}
+
+pub fn delete_custom_role(conn: &Connection, id: &str) -> Result<()> {
+    match conn.execute("DELETE FROM roles WHERE id = ?1 AND is_custom = 1", [id])? {
+        0 => Err(not_found("role", id)),
+        _ => Ok(()),
+    }
+}
+
+fn custom_role(conn: &Connection, id: &str) -> Result<Role> {
+    list_roles(conn)?
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| not_found("role", id))
+}
+
+pub fn create_custom_persona(
+    conn: &Connection,
+    name: &str,
+    description: &str,
+    templates: &Value,
+) -> Result<Persona> {
+    let id = format!("persona_custom_{}", uuid::Uuid::new_v4());
+    conn.execute(
+        "INSERT INTO personas (id, name, description, dialogue_templates, is_custom) VALUES (?1, ?2, ?3, ?4, 1)",
+        params![id, name, description, templates.to_string()],
+    )?;
+    custom_persona(conn, &id)
+}
+
+pub fn update_custom_persona(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    description: &str,
+    templates: &Value,
+) -> Result<Persona> {
+    match conn.execute(
+        "UPDATE personas SET name = ?2, description = ?3, dialogue_templates = ?4 WHERE id = ?1 AND is_custom = 1",
+        params![id, name, description, templates.to_string()],
+    )? {
+        0 => Err(not_found("persona", id)),
+        _ => custom_persona(conn, id),
+    }
+}
+
+pub fn delete_custom_persona(conn: &Connection, id: &str) -> Result<()> {
+    match conn.execute("DELETE FROM personas WHERE id = ?1 AND is_custom = 1", [id])? {
+        0 => Err(not_found("persona", id)),
+        _ => Ok(()),
+    }
+}
+
+fn custom_persona(conn: &Connection, id: &str) -> Result<Persona> {
+    list_personas(conn)?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| not_found("persona", id))
 }
 
 // ---- character instances ----------------------------------------------------

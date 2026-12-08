@@ -2,12 +2,21 @@
   import { onMount } from "svelte";
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import Backup from "./Backup.svelte";
+  import Builders from "./Builders.svelte";
+
+  let tab = $state<"general" | "builders" | "backup">("general");
 
   let settings = $state<Settings | null>(null);
   let rules = $state<WellbeingRule[]>([]);
   let tasks = $state<Task[]>([]);
   let error = $state("");
   let lastEvent = $state("");
+
+  let snoozedUntil = $derived.by(() => {
+    const d = settings?.snooze_until ? new Date(settings.snooze_until) : null;
+    return d && d.getTime() > Date.now() ? d : null;
+  });
 
   let title = $state("");
   let deadline = $state("");
@@ -68,7 +77,10 @@
 
   onMount(() => {
     refresh();
-    const unlisten = events.domainEventMsg.listen((e) => (lastEvent = JSON.stringify(e.payload)));
+    const unlisten = events.domainEventMsg.listen((e) => {
+      lastEvent = JSON.stringify(e.payload);
+      if (e.payload.type === "setting_changed") refresh();
+    });
     return () => void unlisten.then((f) => f());
   });
 </script>
@@ -79,8 +91,13 @@
     <button onclick={() => unwrap(commands.openWindow("board"))}>Open board</button>
     <button onclick={() => unwrap(commands.openWindow("onboarding"))}>Character & onboarding</button>
   </p>
-  <p class="muted">Phase 1 debug panel: storage + IPC.</p>
+  <p class="tabs">
+    <button class:active={tab === "general"} aria-pressed={tab === "general"} onclick={() => (tab = "general")}>General</button>
+    <button class:active={tab === "builders"} aria-pressed={tab === "builders"} onclick={() => (tab = "builders")}>Roles & Personas</button>
+    <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>Backup</button>
+  </p>
 
+  {#if tab === "general"}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if lastEvent}<p class="muted">Last event: <code>{lastEvent}</code></p>{/if}
 
@@ -98,6 +115,12 @@
         <input type="checkbox" checked={settings.global_mute} onchange={(e) => setSetting({ global_mute: e.currentTarget.checked })} />
         Mute all
       </label>
+      {#if snoozedUntil}
+        <p>
+          Snoozed until {snoozedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          <button onclick={() => setSetting({ clear_snooze: true })}>Resume</button>
+        </p>
+      {/if}
       <label>
         Master volume
         <input type="range" min="0" max="1" step="0.05" value={settings.master_volume} onchange={(e) => setSetting({ master_volume: Number(e.currentTarget.value) })} />
@@ -137,6 +160,11 @@
       {/each}
     </ul>
   </section>
+  {:else if tab === "builders"}
+    <Builders />
+  {:else}
+    <Backup />
+  {/if}
 </main>
 
 <style>
@@ -150,5 +178,6 @@
   .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: middle; }
   .muted { color: #666; font-size: 0.9em; }
   .error { color: #b00020; }
+  .active { font-weight: bold; }
   small { color: #666; margin-left: 0.5rem; }
 </style>

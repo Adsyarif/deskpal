@@ -273,3 +273,56 @@ fn update_character_replaces_persona_and_roles() {
         .unwrap_err();
     assert!(matches!(err, StorageError::NotFound(_)));
 }
+
+#[test]
+fn custom_role_crud_and_builtin_protected() {
+    let (_d, db) = fresh();
+    let rules = json!([{"trigger": {"type": "task_start"}}]);
+    let role = db
+        .write(|c| repo::create_custom_role(c, "Mine", "d", &rules))
+        .unwrap();
+    assert!(role.id.starts_with("role_custom_") && role.is_custom);
+    let listed = db.read(repo::list_roles).unwrap();
+    assert!(listed.iter().any(|r| r.id == role.id && r.is_custom));
+    let upd = db
+        .write(|c| repo::update_custom_role(c, &role.id, "Mine2", "d2", &rules))
+        .unwrap();
+    assert_eq!(upd.name, "Mine2");
+    let err = db
+        .write(|c| repo::update_custom_role(c, "role_admin", "x", "y", &rules))
+        .unwrap_err();
+    assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+    let err = db
+        .write(|c| repo::delete_custom_role(c, "role_admin"))
+        .unwrap_err();
+    assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+    db.write(|c| repo::delete_custom_role(c, &role.id)).unwrap();
+    assert_eq!(count(&db, "roles"), 3);
+}
+
+#[test]
+fn delete_custom_persona_in_use_fails() {
+    let (_d, db) = fresh();
+    let tpl = json!({"en": {}});
+    let p = db
+        .write(|c| repo::create_custom_persona(c, "Mine", "d", &tpl))
+        .unwrap();
+    assert!(p.id.starts_with("persona_custom_"));
+    db.write(|c| repo::create_character(c, "pal_classic", "Pal", &p.id, &[]))
+        .unwrap();
+    let err = db
+        .write(|c| repo::delete_custom_persona(c, &p.id))
+        .unwrap_err();
+    match err {
+        StorageError::Sqlite(e) => assert_eq!(
+            e.sqlite_error_code(),
+            Some(deskpal_storage::rusqlite::ErrorCode::ConstraintViolation)
+        ),
+        e => panic!("{e}"),
+    }
+    assert_eq!(count(&db, "personas"), 4);
+    let err = db
+        .write(|c| repo::update_custom_persona(c, "persona_calm", "x", "y", &tpl))
+        .unwrap_err();
+    assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+}

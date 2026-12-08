@@ -136,6 +136,8 @@ pub struct Settings {
     pub master_volume: f64,
     pub reminders_paused: bool,
     pub onboarding_done: bool,
+    /// RFC 3339 UTC; reminders stay quiet until then.
+    pub snooze_until: Option<String>,
 }
 
 impl Default for Settings {
@@ -146,6 +148,7 @@ impl Default for Settings {
             master_volume: 0.8,
             reminders_paused: false,
             onboarding_done: false,
+            snooze_until: None,
         }
     }
 }
@@ -165,6 +168,12 @@ impl Settings {
                 s = ok;
             }
         }
+        if s.snooze_until
+            .as_deref()
+            .is_some_and(|v| chrono::DateTime::parse_from_rfc3339(v).is_err())
+        {
+            s.snooze_until = None;
+        }
         s
     }
 }
@@ -182,20 +191,30 @@ pub struct SettingsPatch {
     pub reminders_paused: Option<bool>,
     #[serde(default)]
     pub onboarding_done: Option<bool>,
+    #[serde(default)]
+    pub snooze_until: Option<String>,
+    /// true stores `snooze_until = null`; never persisted itself.
+    #[serde(default)]
+    pub clear_snooze: Option<bool>,
 }
 
 impl SettingsPatch {
     /// Key/value rows to persist for the fields that are set.
     pub fn entries(&self) -> Vec<(String, serde_json::Value)> {
         let obj = serde_json::to_value(self).expect("patch serialize");
-        obj.as_object()
+        let mut out: Vec<_> = obj
+            .as_object()
             .map(|m| {
                 m.iter()
-                    .filter(|(_, v)| !v.is_null())
+                    .filter(|(k, v)| !v.is_null() && k.as_str() != "clear_snooze")
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if self.clear_snooze == Some(true) {
+            out.push(("snooze_until".into(), serde_json::Value::Null));
+        }
+        out
     }
 }
 

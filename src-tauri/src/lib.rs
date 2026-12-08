@@ -5,6 +5,7 @@ mod ipc;
 mod reminders;
 mod tray;
 mod windows;
+mod winlist;
 
 use std::sync::Mutex;
 
@@ -34,9 +35,20 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::get_settings,
             ipc::set_settings,
             ipc::list_personas,
+            ipc::list_roles,
+            ipc::save_role,
+            ipc::delete_role,
+            ipc::get_persona,
+            ipc::save_persona,
+            ipc::delete_persona,
             ipc::update_character,
             ipc::set_hit_regions,
+            ipc::snap_position,
             ipc::open_window,
+            ipc::export_tasks,
+            ipc::export_backup,
+            ipc::import_backup,
+            ipc::list_backup_history,
         ])
         .events(collect_events![ipc::DomainEventMsg, ipc::CharacterEvent])
 }
@@ -61,6 +73,7 @@ pub fn run() {
     export_bindings();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

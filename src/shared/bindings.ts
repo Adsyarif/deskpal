@@ -14,15 +14,27 @@ export const commands = {
 	completeTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("complete_task", { id }, options),
 	listWellbeingRules: (options?: InvokeOptions) => __TAURI_INVOKE<WellbeingRule[]>("list_wellbeing_rules", undefined, options),
 	updateWellbeingRule: (id: string, update: WellbeingRuleUpdate, options?: InvokeOptions) => __TAURI_INVOKE<WellbeingRule>("update_wellbeing_rule", { id, update }, options),
-	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("get_settings", undefined, options),
 	/**  Writes every set field in one transaction and returns the full settings. */
-	setSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_settings", { patch }, options),
+	setSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_settings", { patch }, options),
 	listPersonas: (options?: InvokeOptions) => __TAURI_INVOKE<PersonaSummary[]>("list_personas", undefined, options),
+	listRoles: (options?: InvokeOptions) => __TAURI_INVOKE<RoleView[]>("list_roles", undefined, options),
+	saveRole: (id: string | null, input: RoleInput, options?: InvokeOptions) => __TAURI_INVOKE<RoleView>("save_role", { id, input }, options),
+	deleteRole: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_role", { id }, options),
+	getPersona: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<PersonaView>("get_persona", { id }, options),
+	savePersona: (id: string | null, input: PersonaInput, options?: InvokeOptions) => __TAURI_INVOKE<PersonaView>("save_persona", { id, input }, options),
+	deletePersona: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_persona", { id }, options),
 	/**  Unknown persona/role ids are rejected by foreign keys (`constraint`). */
 	updateCharacter: (id: string, update: CharacterUpdate, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_character", { id, update }, options),
 	/**  The overlay reports where characters are; elsewhere clicks pass through. */
 	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
+	/**  Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom. */
+	snapPosition: (rect: Rect, options?: InvokeOptions) => __TAURI_INVOKE<SnapPoint | null>("snap_position", { rect }, options),
 	openWindow: (kind: WindowKind, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_window", { kind }, options),
+	exportTasks: (path: string, format: ExportFormat, tag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("export_tasks", { path, format, tag }, options),
+	exportBackup: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("export_backup", { path }, options),
+	importBackup: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("import_backup", { path }, options),
+	listBackupHistory: (options?: InvokeOptions) => __TAURI_INVOKE<BackupHistoryRow_Serialize[]>("list_backup_history", undefined, options),
 };
 
 /** Events */
@@ -32,6 +44,29 @@ export const events = {
 };
 
 /* Types */
+export type BackupHistoryRow = BackupHistoryRow_Serialize | BackupHistoryRow_Deserialize;
+
+export type BackupHistoryRow_Deserialize = {
+	kind: string,
+	file_name: string,
+	status: string,
+	error?: string | null,
+	created_at: string,
+};
+
+export type BackupHistoryRow_Serialize = {
+	kind: string,
+	file_name: string,
+	status: string,
+	error: string | null,
+	created_at: string,
+};
+
+export type BackupInfo = {
+	created_at: string,
+	db_sha256: string,
+};
+
 /**  Something a character should do/say (event name: `character-event`). */
 export type CharacterEvent = CharacterEvent_Serialize | CharacterEvent_Deserialize;
 
@@ -91,10 +126,12 @@ export type CharacterUpdate = {
 	role_ids: string[],
 };
 
-export type DomainEvent = { type: "task_created"; id: string } | { type: "task_updated"; id: string } | { type: "task_completed"; id: string } | { type: "character_moved"; id: string } | { type: "character_updated"; id: string } | { type: "wellbeing_rule_changed"; id: string } | { type: "setting_changed"; key: string };
+export type DomainEvent = { type: "task_created"; id: string } | { type: "task_updated"; id: string } | { type: "task_completed"; id: string } | { type: "character_moved"; id: string } | { type: "character_updated"; id: string } | { type: "wellbeing_rule_changed"; id: string } | { type: "setting_changed"; key: string } | { type: "role_changed"; id: string } | { type: "persona_changed"; id: string };
 
 /**  Frontend-facing wrapper around internal bus events (event name: `domain-event-msg`). */
 export type DomainEventMsg = DomainEvent;
+
+export type ExportFormat = "csv" | "markdown";
 
 /**  Overlay-relative rectangle in CSS (logical) pixels. */
 export type HitRect = {
@@ -122,11 +159,25 @@ export type IpcError_Serialize = {
 
 export type Locale = "en" | "id";
 
+export type PersonaInput = {
+	name: string,
+	description: string,
+	templates: { [key in string]: { [key in string]: string[] } },
+};
+
 /**  Persona fields the UI needs (templates stay server-side). */
 export type PersonaSummary = {
 	id: string,
 	name: string,
 	description: string,
+};
+
+export type PersonaView = {
+	id: string,
+	name: string,
+	description: string,
+	templates: { [key in string]: { [key in string]: string[] } },
+	is_custom: boolean,
 };
 
 export type PositionUpdate = PositionUpdate_Serialize | PositionUpdate_Deserialize;
@@ -145,14 +196,34 @@ export type PositionUpdate_Serialize = {
 	monitor_id: string | null,
 };
 
-/**  Typed view of the `settings` key-value table. */
-export type Settings = {
-	locale: Locale,
-	global_mute: boolean,
-	master_volume: number | null,
-	reminders_paused: boolean,
-	onboarding_done: boolean,
+export type Rect = {
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
 };
+
+export type RoleInput = {
+	name: string,
+	description: string,
+	rules: RoleRule[],
+};
+
+/**  Only the trigger is interpreted; stored `condition`/`action` keys are ignored on read. */
+export type RoleRule = {
+	trigger: Trigger,
+};
+
+export type RoleView = {
+	id: string,
+	name: string,
+	description: string,
+	rules: RoleRule[],
+	is_custom: boolean,
+};
+
+/**  Typed view of the `settings` key-value table. */
+export type Settings = Settings_Serialize | Settings_Deserialize;
 
 /**  Partial update; `None` fields are left unchanged. */
 export type SettingsPatch = SettingsPatch_Serialize | SettingsPatch_Deserialize;
@@ -164,6 +235,9 @@ export type SettingsPatch_Deserialize = {
 	master_volume?: number | null,
 	reminders_paused?: boolean | null,
 	onboarding_done?: boolean | null,
+	snooze_until?: string | null,
+	/**  true stores `snooze_until = null`; never persisted itself. */
+	clear_snooze?: boolean | null,
 };
 
 /**  Partial update; `None` fields are left unchanged. */
@@ -173,6 +247,36 @@ export type SettingsPatch_Serialize = {
 	master_volume: number | null,
 	reminders_paused: boolean | null,
 	onboarding_done: boolean | null,
+	snooze_until: string | null,
+	/**  true stores `snooze_until = null`; never persisted itself. */
+	clear_snooze: boolean | null,
+};
+
+/**  Typed view of the `settings` key-value table. */
+export type Settings_Deserialize = {
+	locale: Locale,
+	global_mute: boolean,
+	master_volume: number | null,
+	reminders_paused: boolean,
+	onboarding_done: boolean,
+	/**  RFC 3339 UTC; reminders stay quiet until then. */
+	snooze_until?: string | null,
+};
+
+/**  Typed view of the `settings` key-value table. */
+export type Settings_Serialize = {
+	locale: Locale,
+	global_mute: boolean,
+	master_volume: number | null,
+	reminders_paused: boolean,
+	onboarding_done: boolean,
+	/**  RFC 3339 UTC; reminders stay quiet until then. */
+	snooze_until: string | null,
+};
+
+export type SnapPoint = {
+	x: number | null,
+	y: number | null,
 };
 
 export type Task = Task_Serialize | Task_Deserialize;
@@ -237,6 +341,8 @@ export type Task_Serialize = {
 	created_at: string,
 	updated_at: string,
 };
+
+export type Trigger = { type: "daily_at"; time: string } | { type: "task_start" } | { type: "task_due_soon"; minutes_before: number } | { type: "task_overdue" } | { type: "wellbeing_due" };
 
 export type WellbeingKind = "drink" | "eat" | "rest" | "move";
 

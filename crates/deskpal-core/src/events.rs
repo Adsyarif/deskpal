@@ -17,6 +17,8 @@ pub enum DomainEvent {
     CharacterUpdated { id: String },
     WellbeingRuleChanged { id: String },
     SettingChanged { key: String },
+    RoleChanged { id: String },
+    PersonaChanged { id: String },
 }
 
 #[derive(Clone)]

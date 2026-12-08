@@ -1,15 +1,19 @@
 //! IPC surface: snake_case Tauri commands with validation at the boundary,
 //! plus the `DomainEventMsg` event forwarded from the internal bus.
 
+use deskpal_core::export::{self, ExportFormat};
 use deskpal_core::models::{
-    CharacterInstance, PositionUpdate, Settings, SettingsPatch, Task, TaskInput, WellbeingRule,
-    WellbeingRuleUpdate,
+    CharacterInstance, Persona, PositionUpdate, Role, Settings, SettingsPatch, Task, TaskInput,
+    WellbeingRule, WellbeingRuleUpdate,
 };
+use deskpal_core::persona::{self, PersonaTemplates};
+use deskpal_core::rules::{self, RoleRule};
+use deskpal_core::snap::{self, Rect};
 use deskpal_core::{validation, DomainEvent, ValidationError};
 use deskpal_storage::{repo, StorageError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
 
@@ -36,6 +40,7 @@ impl From<StorageError> for IpcError {
         let code = match &e {
             StorageError::NotFound(_) => "not_found",
             StorageError::SchemaMismatch { .. } => "schema_mismatch",
+            StorageError::Backup(_) => "backup",
             StorageError::Sqlite(rusqlite_err)
                 if rusqlite_err.sqlite_error_code()
                     == Some(deskpal_storage::rusqlite::ErrorCode::ConstraintViolation) =>
@@ -197,6 +202,160 @@ pub async fn list_personas(state: State<'_, AppState>) -> IpcResult<Vec<PersonaS
         .collect())
 }
 
+// ---- custom roles & personas --------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct RoleView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub rules: Vec<RoleRule>,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+pub struct RoleInput {
+    pub name: String,
+    pub description: String,
+    pub rules: Vec<RoleRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PersonaView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub templates: PersonaTemplates,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+pub struct PersonaInput {
+    pub name: String,
+    pub description: String,
+    pub templates: PersonaTemplates,
+}
+
+fn clean_name(name: &str) -> Result<&str, ValidationError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(ValidationError {
+            field: "name".into(),
+            message: "must be 1-60 characters".into(),
+        });
+    }
+    Ok(name)
+}
+
+fn internal(e: serde_json::Error) -> IpcError {
+    tracing::error!(error = %e, "stored JSON conversion failed");
+    IpcError {
+        code: "internal".into(),
+        message: "Internal storage error".into(),
+        field: None,
+    }
+}
+
+fn role_view(r: Role) -> IpcResult<RoleView> {
+    Ok(RoleView {
+        // shortcut: a stored role with invalid rules is shown with no rules, fix by re-saving it.
+        rules: rules::parse_rules(&r.rules).unwrap_or_default(),
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        is_custom: r.is_custom,
+    })
+}
+
+fn persona_view(p: Persona) -> IpcResult<PersonaView> {
+    Ok(PersonaView {
+        templates: serde_json::from_value(p.dialogue_templates).map_err(internal)?,
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        is_custom: p.is_custom,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_roles(state: State<'_, AppState>) -> IpcResult<Vec<RoleView>> {
+    state
+        .db
+        .read(repo::list_roles)?
+        .into_iter()
+        .map(role_view)
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_role(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    input: RoleInput,
+) -> IpcResult<RoleView> {
+    let name = clean_name(&input.name)?;
+    rules::validate_rules(&input.rules)?;
+    let json = serde_json::to_value(&input.rules).map_err(internal)?;
+    let role = state.db.write(|c| match &id {
+        Some(id) => repo::update_custom_role(c, id, name, input.description.trim(), &json),
+        None => repo::create_custom_role(c, name, input.description.trim(), &json),
+    })?;
+    state.bus.publish(DomainEvent::RoleChanged {
+        id: role.id.clone(),
+    });
+    role_view(role)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_role(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state.db.write(|c| repo::delete_custom_role(c, &id))?;
+    state.bus.publish(DomainEvent::RoleChanged { id });
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_persona(state: State<'_, AppState>, id: String) -> IpcResult<PersonaView> {
+    let p = state
+        .db
+        .read(repo::list_personas)?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| StorageError::NotFound(format!("persona '{id}'")))?;
+    persona_view(p)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_persona(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    input: PersonaInput,
+) -> IpcResult<PersonaView> {
+    let name = clean_name(&input.name)?;
+    persona::validate_templates(&input.templates)?;
+    let json = serde_json::to_value(&input.templates).map_err(internal)?;
+    let p = state.db.write(|c| match &id {
+        Some(id) => repo::update_custom_persona(c, id, name, input.description.trim(), &json),
+        None => repo::create_custom_persona(c, name, input.description.trim(), &json),
+    })?;
+    state
+        .bus
+        .publish(DomainEvent::PersonaChanged { id: p.id.clone() });
+    persona_view(p)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_persona(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+    state.db.write(|c| repo::delete_custom_persona(c, &id))?;
+    state.bus.publish(DomainEvent::PersonaChanged { id });
+    Ok(())
+}
+
 #[derive(Debug, Clone, Deserialize, Type)]
 pub struct CharacterUpdate {
     pub display_name: String,
@@ -244,6 +403,55 @@ pub async fn set_hit_regions(state: State<'_, AppState>, rects: Vec<HitRect>) ->
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+pub struct SnapPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+fn internal_msg(message: &str) -> IpcError {
+    IpcError {
+        code: "internal".into(),
+        message: message.into(),
+        field: None,
+    }
+}
+
+/// Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom.
+#[tauri::command]
+#[specta::specta]
+pub async fn snap_position(app: AppHandle, rect: Rect) -> IpcResult<Option<SnapPoint>> {
+    let win = app
+        .get_webview_window(crate::windows::OVERLAY)
+        .ok_or_else(|| internal_msg("overlay window missing"))?;
+    let (Ok(origin), Ok(size), Ok(scale)) =
+        (win.outer_position(), win.inner_size(), win.scale_factor())
+    else {
+        return Err(internal_msg("overlay geometry unavailable"));
+    };
+    #[cfg(windows)]
+    let exclude = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let exclude = 0isize;
+    // Same physical -> overlay logical convention as the hit-test thread.
+    let windows: Vec<Rect> = crate::winlist::visible_windows(exclude)
+        .into_iter()
+        .map(|w| Rect {
+            x: (w.x - origin.x as f64) / scale,
+            y: (w.y - origin.y as f64) / scale,
+            w: w.w / scale,
+            h: w.h / scale,
+        })
+        .collect();
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: size.width as f64 / scale,
+        h: size.height as f64 / scale,
+    };
+    Ok(snap::snap(rect, &windows, screen).map(|(x, y)| SnapPoint { x, y }))
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum WindowKind {
@@ -271,4 +479,171 @@ pub struct CharacterEvent {
     pub state: String,
     pub text: String,
     pub priority: u8,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn export_tasks(
+    state: State<'_, AppState>,
+    path: String,
+    format: ExportFormat,
+    tag: Option<String>,
+) -> IpcResult<u32> {
+    let target = std::path::PathBuf::from(&path);
+    if !target.is_absolute() {
+        return Err(ValidationError {
+            field: "path".into(),
+            message: "Export path must be absolute".into(),
+        }
+        .into());
+    }
+    let mut tasks = state.db.read(repo::list_tasks)?;
+    if let Some(tag) = &tag {
+        tasks.retain(|t| t.tags.contains(tag));
+    }
+    let text = match format {
+        ExportFormat::Csv => export::to_csv(&tasks),
+        ExportFormat::Markdown => export::to_markdown(&tasks),
+    };
+    write_atomic(&target, &text).map_err(|e| IpcError {
+        code: "internal".into(),
+        message: format!("Could not write export: {e}"),
+        field: None,
+    })?;
+    Ok(tasks.len() as u32)
+}
+
+/// Writes `<path>.tmp` then renames over `path`; removes the tmp file on any failure.
+fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let res = std::fs::write(&tmp, contents).and_then(|_| std::fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+#[cfg(test)]
+mod write_atomic_tests {
+    use super::write_atomic;
+
+    #[test]
+    fn writes_content_and_leaves_no_tmp() {
+        let dir = tempfile_dir("ok");
+        let f = dir.join("out.csv");
+        write_atomic(&f, "hi").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "hi");
+        assert!(!dir.join("out.csv.tmp").exists());
+    }
+
+    #[test]
+    fn failed_rename_removes_tmp() {
+        let dir = tempfile_dir("fail");
+        let target = dir.join("out.csv");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_atomic(&target, "hi").is_err());
+        assert!(!dir.join("out.csv.tmp").exists());
+    }
+
+    fn tempfile_dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("deskpal_wa_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct BackupInfo {
+    pub created_at: String,
+    pub db_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct BackupHistoryRow {
+    pub kind: String,
+    pub file_name: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub created_at: String,
+}
+
+fn require_absolute(path: &str) -> Result<std::path::PathBuf, ValidationError> {
+    let p = std::path::PathBuf::from(path);
+    if p.is_absolute() {
+        Ok(p)
+    } else {
+        Err(ValidationError {
+            field: "path".into(),
+            message: "Path must be absolute".into(),
+        })
+    }
+}
+
+fn join_err(e: tauri::Error) -> IpcError {
+    internal_msg(&format!("Backup task failed: {e}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn export_backup(app: AppHandle, path: String) -> IpcResult<BackupInfo> {
+    let target = require_absolute(&path)?;
+    let m = tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        deskpal_storage::backup::export(&state.db, &target, env!("CARGO_PKG_VERSION"))
+    })
+    .await
+    .map_err(join_err)??;
+    Ok(BackupInfo {
+        created_at: m.created_at,
+        db_sha256: m.db_sha256,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn import_backup(app: AppHandle, path: String) -> IpcResult<BackupInfo> {
+    let source = require_absolute(&path)?;
+    let handle = app.clone();
+    let m = tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        deskpal_storage::backup::import(&state.db, &source)
+    })
+    .await
+    .map_err(join_err)??;
+    // Data was replaced wholesale: make every window reload.
+    let state = app.state::<AppState>();
+    state
+        .bus
+        .publish(DomainEvent::SettingChanged { key: "*".into() });
+    state
+        .bus
+        .publish(DomainEvent::CharacterUpdated { id: "*".into() });
+    // The board only refreshes on task_* events.
+    state
+        .bus
+        .publish(DomainEvent::TaskUpdated { id: "*".into() });
+    Ok(BackupInfo {
+        created_at: m.created_at,
+        db_sha256: m.db_sha256,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_backup_history(state: State<'_, AppState>) -> IpcResult<Vec<BackupHistoryRow>> {
+    Ok(state
+        .db
+        .read(|c| repo::list_backup_history(c, 50))?
+        .into_iter()
+        .map(|r| BackupHistoryRow {
+            kind: r.kind,
+            file_name: r.file_name,
+            status: r.status,
+            error: r.error,
+            created_at: r.created_at,
+        })
+        .collect())
 }
