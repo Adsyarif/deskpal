@@ -60,9 +60,11 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     };
     fs::create_dir(&stage.path)?;
 
-    // Stages 2: names, extensions, and byte caps enforced on bytes actually streamed.
+    // Stage 2: names, extensions, and byte caps enforced on bytes actually streamed.
     let mut total = 0u64;
     let mut seen = HashSet::new();
+    // Exact-case names; the Windows FS is case-insensitive, so manifest refs must match these.
+    let mut names = HashSet::new();
     for i in 0..zip.len() {
         let mut entry = zip
             .by_index(i)
@@ -83,6 +85,7 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
             }));
         }
         total += n;
+        names.insert(name);
     }
 
     // Stage 3: manifest. `rows()` is only called after validation succeeded.
@@ -97,6 +100,7 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     }
     let dest = packs_dir.join(&m.id);
     let exists = db.read(|c| Ok(repo::list_packs(c)?.iter().any(|p| p.id == m.id)))?;
+    // The rename below fails on an existing target anyway; this gives a clean Conflict first.
     if m.id == BUILTIN_ID || exists || dest.exists() {
         return Err(StorageError::Conflict(format!(
             "pack '{}' already exists",
@@ -109,8 +113,15 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
         m.sprite.columns * m.sprite.frame_width,
         m.rows() * m.sprite.frame_height,
     );
-    let png = fs::read(stage.path.join(&m.sprite.image))
-        .map_err(|_| pack_err(format!("{} missing", m.sprite.image)))?;
+    let png = Some(&m.sprite.image)
+        .filter(|n| names.contains(*n))
+        .and_then(|n| fs::read(stage.path.join(n)).ok())
+        .ok_or_else(|| {
+            pack_err(format!(
+                "{} missing (names are case-sensitive)",
+                m.sprite.image
+            ))
+        })?;
     match png_dims(&png) {
         Some((w, h)) if (w, h) == (ew, eh) && w <= 4096 && h <= 4096 => {}
         Some((w, h)) => {
@@ -126,7 +137,12 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     let mut warnings = Vec::new();
     let mut kept: BTreeMap<String, String> = BTreeMap::new();
     for (state, file) in &m.sounds {
-        match check_wav(&stage.path.join(file)) {
+        let checked = if names.contains(file) {
+            check_wav(&stage.path.join(file))
+        } else {
+            Err("file missing (names are case-sensitive)".to_string())
+        };
+        match checked {
             Ok(()) => {
                 kept.insert(state.clone(), file.clone());
             }
@@ -167,6 +183,9 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
 
 /// Deletes the row first (surfaces `constraint` when in use), then the directory.
 pub fn remove_pack(db: &Db, packs_dir: &Path, id: &str) -> Result<()> {
+    if !is_plain_name(id) {
+        return Err(StorageError::NotFound(format!("pack '{id}'")));
+    }
     db.write(|c| repo::delete_pack(c, id))?;
     match fs::remove_dir_all(packs_dir.join(id)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),

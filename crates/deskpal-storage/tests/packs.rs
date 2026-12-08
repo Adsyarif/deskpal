@@ -54,7 +54,11 @@ fn wav(byte_rate: u32, declared: u32, actual: usize) -> Vec<u8> {
 }
 
 fn make_zip(dir: &Path, files: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
-    let path = dir.join(format!("{}.zip", uuid_name(files)));
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path = dir.join(format!(
+        "{}.zip",
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for (n, bytes) in files {
@@ -63,14 +67,6 @@ fn make_zip(dir: &Path, files: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
     }
     z.finish().unwrap();
     path
-}
-
-fn uuid_name(files: &[(&str, Vec<u8>)]) -> String {
-    format!(
-        "{}_{}",
-        files.len(),
-        files.iter().map(|f| f.1.len()).sum::<usize>()
-    )
 }
 
 fn no_staging(packs: &Path) {
@@ -271,6 +267,54 @@ fn import_rejects_non_sprite() {
     assert!(matches!(
         import_pack(&db, &packs, &z).unwrap_err(),
         StorageError::Unsupported(_)
+    ));
+    no_staging(&packs);
+}
+
+#[test]
+fn import_case_mismatch_sound_dropped() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let m = manifest("my_pal", |v| {
+        v["sounds"] = serde_json::json!({"talk": "talk.wav"})
+    });
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", m),
+            ("sheet.png", png(512, 896)),
+            ("Talk.wav", wav(8000, 8000, 8000)),
+        ],
+    );
+    let r = import_pack(&db, &packs, &z).unwrap();
+    assert!(!r.pack.has_voice);
+    assert_eq!(r.warnings.len(), 1);
+    let installed: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(packs.join("my_pal/manifest.json")).unwrap())
+            .unwrap();
+    assert!(installed.get("sounds").is_none());
+    assert!(!std::fs::read_dir(packs.join("my_pal")).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .to_lowercase()
+        == "talk.wav"));
+}
+
+#[test]
+fn import_case_mismatch_sprite_rejected() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", manifest("my_pal", |_| {})),
+            ("Sheet.png", png(512, 896)),
+        ],
+    );
+    assert!(matches!(
+        import_pack(&db, &packs, &z).unwrap_err(),
+        StorageError::Pack(_)
     ));
     no_staging(&packs);
 }
