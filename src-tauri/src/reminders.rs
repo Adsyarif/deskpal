@@ -87,6 +87,7 @@ pub async fn run(app: AppHandle) {
             } else {
                 "talk"
             };
+            tracing::info!(character = %ch.display_name, line = %r.line, %text, "speak");
             emit(&app, Some(ch.id.clone()), anim, text, r.priority);
         }
     }
