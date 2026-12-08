@@ -454,14 +454,52 @@ pub async fn export_tasks(
         ExportFormat::Csv => export::to_csv(&tasks),
         ExportFormat::Markdown => export::to_markdown(&tasks),
     };
-    let io_err = |e: std::io::Error| IpcError {
+    write_atomic(&target, &text).map_err(|e| IpcError {
         code: "internal".into(),
         message: format!("Could not write export: {e}"),
         field: None,
-    };
-    let mut tmp = target.clone().into_os_string();
-    tmp.push(".tmp");
-    std::fs::write(&tmp, text).map_err(io_err)?;
-    std::fs::rename(&tmp, &target).map_err(io_err)?;
+    })?;
     Ok(tasks.len() as u32)
+}
+
+/// Writes `<path>.tmp` then renames over `path`; removes the tmp file on any failure.
+fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let res = std::fs::write(&tmp, contents).and_then(|_| std::fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+#[cfg(test)]
+mod write_atomic_tests {
+    use super::write_atomic;
+
+    #[test]
+    fn writes_content_and_leaves_no_tmp() {
+        let dir = tempfile_dir("ok");
+        let f = dir.join("out.csv");
+        write_atomic(&f, "hi").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "hi");
+        assert!(!dir.join("out.csv.tmp").exists());
+    }
+
+    #[test]
+    fn failed_rename_removes_tmp() {
+        let dir = tempfile_dir("fail");
+        let target = dir.join("out.csv");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_atomic(&target, "hi").is_err());
+        assert!(!dir.join("out.csv.tmp").exists());
+    }
+
+    fn tempfile_dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("deskpal_wa_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
 }
