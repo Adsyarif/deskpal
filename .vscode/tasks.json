@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "type": "npm", "script": "build:renderer", "label": "npm: build:renderer", "group": "build", "problemMatcher": [] },
+    { "type": "npm", "script": "start", "label": "npm: start", "problemMatcher": [] },
+    { "type": "npm", "script": "dist", "label": "npm: dist", "group": "build", "problemMatcher": [] }
+  ]
+}

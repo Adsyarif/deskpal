@@ -1,0 +1,150 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
+  import { describeError } from "../shared/errors";
+
+  let settings = $state<Settings | null>(null);
+  let rules = $state<WellbeingRule[]>([]);
+  let tasks = $state<Task[]>([]);
+  let error = $state("");
+  let lastEvent = $state("");
+
+  let title = $state("");
+  let deadline = $state("");
+
+  /** Runs a command; shows its error instead of throwing. */
+  async function unwrap<T>(p: Promise<T>): Promise<T | undefined> {
+    try {
+      const v = await p;
+      error = "";
+      return v;
+    } catch (e) {
+      error = describeError(e);
+      return undefined;
+    }
+  }
+
+  async function refresh() {
+    settings = (await unwrap(commands.getSettings())) ?? settings;
+    rules = (await unwrap(commands.listWellbeingRules())) ?? rules;
+    tasks = (await unwrap(commands.listTasks())) ?? tasks;
+  }
+
+  async function setSetting(patch: SettingsPatch_Deserialize) {
+    settings = (await unwrap(commands.setSettings(patch))) ?? settings;
+  }
+
+  async function toggleRule(rule: WellbeingRule) {
+    const { id, kind: _kind, ...update } = rule;
+    await unwrap(commands.updateWellbeingRule(id, { ...update, enabled: !rule.enabled }));
+    await refresh();
+  }
+
+  async function addTask(e: SubmitEvent) {
+    e.preventDefault();
+    const created = await unwrap(
+      commands.createTask({
+        title,
+        body: "",
+        color: null,
+        tags: [],
+        start_at: null,
+        deadline: deadline ? new Date(deadline).toISOString() : null,
+        board_x: null,
+        board_y: null,
+      }),
+    );
+    if (created) {
+      title = "";
+      deadline = "";
+      await refresh();
+    }
+  }
+
+  async function complete(id: string) {
+    await unwrap(commands.completeTask(id));
+    await refresh();
+  }
+
+  onMount(() => {
+    refresh();
+    const unlisten = events.domainEventMsg.listen((e) => (lastEvent = JSON.stringify(e.payload)));
+    return () => void unlisten.then((f) => f());
+  });
+</script>
+
+<main>
+  <h1>DeskPal</h1>
+  <p class="muted">Phase 1 debug panel: storage + IPC.</p>
+
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if lastEvent}<p class="muted">Last event: <code>{lastEvent}</code></p>{/if}
+
+  <section>
+    <h2>Settings</h2>
+    {#if settings}
+      <label>
+        Language
+        <select value={settings.locale} onchange={(e) => setSetting({ locale: e.currentTarget.value as "en" | "id" })}>
+          <option value="en">English</option>
+          <option value="id">Bahasa Indonesia</option>
+        </select>
+      </label>
+      <label>
+        <input type="checkbox" checked={settings.global_mute} onchange={(e) => setSetting({ global_mute: e.currentTarget.checked })} />
+        Mute all
+      </label>
+      <label>
+        Master volume
+        <input type="range" min="0" max="1" step="0.05" value={settings.master_volume} onchange={(e) => setSetting({ master_volume: Number(e.currentTarget.value) })} />
+      </label>
+    {/if}
+  </section>
+
+  <section>
+    <h2>Wellbeing reminders</h2>
+    <ul>
+      {#each rules as rule (rule.id)}
+        <li>
+          <label>
+            <input type="checkbox" checked={rule.enabled} onchange={() => toggleRule(rule)} />
+            {rule.kind} every {rule.interval_minutes} min ({rule.active_from}-{rule.active_to})
+          </label>
+        </li>
+      {/each}
+    </ul>
+  </section>
+
+  <section>
+    <h2>Tasks</h2>
+    <form onsubmit={addTask}>
+      <input placeholder="Task title" bind:value={title} aria-label="Task title" />
+      <input type="datetime-local" bind:value={deadline} aria-label="Deadline" />
+      <button type="submit">Add</button>
+    </form>
+    <ul>
+      {#each tasks as task (task.id)}
+        <li class:done={task.status === "done"}>
+          <span class="swatch" style:background={task.color}></span>
+          {task.title}
+          {#if task.deadline}<small>due {new Date(task.deadline).toLocaleString()}</small>{/if}
+          {#if task.status === "open"}<button onclick={() => complete(task.id)}>Done</button>{/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+</main>
+
+<style>
+  :global(body) { font-family: system-ui, sans-serif; margin: 0; background: #faf8f5; color: #222; }
+  main { max-width: 680px; margin: 0 auto; padding: 1rem 1.5rem; }
+  section { margin-top: 1.25rem; }
+  label { display: block; margin: 0.35rem 0; }
+  ul { padding-left: 1rem; }
+  li { margin: 0.3rem 0; }
+  .done { opacity: 0.5; text-decoration: line-through; }
+  .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: middle; }
+  .muted { color: #666; font-size: 0.9em; }
+  .error { color: #b00020; }
+  small { color: #666; margin-left: 0.5rem; }
+</style>

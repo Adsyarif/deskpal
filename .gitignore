@@ -1,0 +1,30 @@
+# Dependensi
+node_modules/
+
+# Hasil build
+build/
+release/
+dist/
+target/
+src-tauri/gen/
+
+# Knowledge graph lokal (graphify)
+graphify-out/
+
+# Log
+npm-debug.log*
+*.log
+
+# Sistem / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# Rahasia
+.env
+.env.*

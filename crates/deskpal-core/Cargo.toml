@@ -1,0 +1,14 @@
+[package]
+name = "deskpal-core"
+description = "Pure domain logic: models, validation, events. No Tauri, no SQLite."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+specta.workspace = true

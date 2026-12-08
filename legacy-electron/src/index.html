@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:" />
+  <title>DeskPal</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #bubble {
+      position: absolute; left: 50%; top: 8px; transform: translateX(-50%);
+      max-width: 85%; padding: 6px 12px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.95); color: #4a3550;
+      font: 600 13px "Segoe UI", sans-serif; text-align: center;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      opacity: 0; transition: opacity 0.25s; pointer-events: none;
+    }
+    #bubble.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="bubble"></div>
+  <script type="module" src="../build/renderer.js"></script>
+</body>
+</html>

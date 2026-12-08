@@ -1,0 +1,9 @@
+//! DeskPal domain core: shared models, input validation and the internal event bus.
+//! Kept free of Tauri and SQLite so it can be unit-tested and reused by every crate.
+
+pub mod events;
+pub mod models;
+pub mod validation;
+
+pub use events::{DomainEvent, EventBus};
+pub use validation::ValidationError;

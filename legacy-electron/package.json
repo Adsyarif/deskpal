@@ -1,0 +1,40 @@
+{
+  "name": "deskpal",
+  "productName": "DeskPal",
+  "version": "0.1.0",
+  "description": "Maskot 3D di desktop Windows: transparan, selalu di atas, bisa digeser, bereaksi saat diklik, dan bisa memuat model VRM sendiri.",
+  "main": "src/main.js",
+  "scripts": {
+    "build:renderer": "esbuild src/renderer/app.js --bundle --format=esm --outfile=build/renderer.js --minify",
+    "start": "npm run build:renderer && electron .",
+    "dist": "npm run build:renderer && electron-builder --win zip --x64"
+  },
+  "author": "Disa",
+  "license": "MIT",
+  "devDependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.0",
+    "three": "^0.187.0"
+  },
+  "build": {
+    "appId": "id.disa.deskpal",
+    "productName": "DeskPal",
+    "files": [
+      "src/main.js",
+      "src/preload.js",
+      "src/index.html",
+      "build/renderer.js",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}
