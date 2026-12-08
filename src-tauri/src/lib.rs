@@ -1,5 +1,6 @@
 //! DeskPal app shell: wires storage, the event bus and IPC into Tauri.
 
+mod audio;
 mod hotkeys;
 mod idle;
 mod ipc;
@@ -132,6 +133,7 @@ pub fn run() {
                 hit_regions: Mutex::new(Vec::new()),
                 packs_dir,
             });
+            app.manage(audio::AudioPlayer::spawn(audio::open_rodio));
             let handle = app.handle();
             hotkeys::init(handle);
             tray::create(handle)?;

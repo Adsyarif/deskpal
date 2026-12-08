@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use chrono::{Local, Utc};
+use deskpal_core::audio::effective_volume;
+use deskpal_core::events::DomainEvent;
 use deskpal_core::models::{Locale, Settings};
 use deskpal_core::rules::{self, RoleSpec};
 use deskpal_core::scheduler::{self, Context, Scheduler, IDLE_THRESHOLD_SECONDS};
@@ -12,6 +14,7 @@ use deskpal_storage::repo;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::audio::{self, AudioPlayer, PlayReq};
 use crate::ipc::CharacterEvent;
 use crate::AppState;
 
@@ -23,6 +26,8 @@ pub async fn run(app: AppHandle) {
     // line_b of a social interaction, due 3 s after line_a, with partner `a`'s id.
     let mut pending: Option<(Instant, String, CharacterEvent)> = None;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut bus_rx = app.state::<AppState>().bus.subscribe();
+    let mut sounds_cache = HashMap::new();
     loop {
         tick.tick().await;
         let idle_seconds = crate::idle::idle_seconds();
@@ -42,6 +47,21 @@ pub async fn run(app: AppHandle) {
         }
 
         let state = app.state::<AppState>();
+        let player = app.state::<AudioPlayer>();
+        // shortcut: bus drained once per tick, so mute stops sound within ~1 s; move to its own task if that feels slow
+        loop {
+            match bus_rx.try_recv() {
+                Ok(DomainEvent::SettingChanged { key }) if key == "global_mute" || key == "*" => {
+                    player.stop_all()
+                }
+                Ok(DomainEvent::PackChanged { id }) => {
+                    sounds_cache.remove(&id);
+                }
+                Ok(_) => {}
+                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => sounds_cache.clear(),
+                Err(_) => break,
+            }
+        }
         let data = state.db.read(|c| {
             Ok((
                 repo::list_characters(c)?,
@@ -118,7 +138,21 @@ pub async fn run(app: AppHandle) {
                 "talk"
             };
             tracing::info!(character = %ch.display_name, line = %r.line, %text, "speak");
+            let has_text = !text.is_empty();
             emit(&app, Some(ch.id.clone()), anim, text, r.priority);
+            let volume = effective_volume(settings.global_mute, settings.master_volume, ch.volume);
+            if has_text && r.priority > 0 && volume > 0.0 {
+                if let Some(sound) =
+                    audio::resolve(&state.packs_dir, &ch.pack_id, &mut sounds_cache, anim)
+                {
+                    player.play(PlayReq {
+                        sound,
+                        volume,
+                        priority: r.priority,
+                        mode: settings.audio_mode,
+                    });
+                }
+            }
             social.preempt(&ch.id, now);
             if pending.as_ref().is_some_and(|(_, a, ev)| {
                 *a == ch.id || ev.character_id.as_deref() == Some(ch.id.as_str())
