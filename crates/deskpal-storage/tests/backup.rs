@@ -304,6 +304,7 @@ fn import_write_failure_rolls_back() {
     let live = db.path().to_path_buf();
     let err = import_with(&db, &z, &|src, dst| {
         if dst == live {
+            std::fs::write(dst, vec![0xABu8; 8192])?;
             Err(std::io::Error::other("disk full"))
         } else {
             std::fs::copy(src, dst).map(|_| ())
@@ -318,5 +319,37 @@ fn import_write_failure_rolls_back() {
         .join("deskpal.db");
     assert_eq!(sha256_file(&snap).unwrap(), before);
     assert_eq!(task_count(&db), 2);
+    let check: String = db
+        .read(|c| Ok(c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(check, "ok");
     assert_eq!(last_history(&db, "import").as_deref(), Some("rolled_back"));
+}
+
+#[test]
+fn import_rejects_unmigratable_backup() {
+    let (dir, db) = fresh_with_task();
+    let bytes = exported_db_bytes(dir.path(), &db);
+    let copy = dir.path().join("old.db");
+    std::fs::write(&copy, bytes).unwrap();
+    // Claims v2 but already holds migration 003's tables, so migrating it fails.
+    rusqlite::Connection::open(&copy)
+        .unwrap()
+        .pragma_update(None, "user_version", 2)
+        .unwrap();
+    let old = std::fs::read(&copy).unwrap();
+    let sha = sha_bytes(dir.path(), &old);
+    let z = dir.path().join("o.zip");
+    write_zip(
+        &z,
+        &[
+            ("deskpal.db", old),
+            ("backup_manifest.json", manifest_json(&sha, 2)),
+        ],
+    );
+    let err = import(&db, &z).unwrap_err();
+    assert!(err.to_string().contains("migrated"), "{err}");
+    assert_eq!(task_count(&db), 1);
+    assert_eq!(live_version(&db), 3);
+    assert_eq!(last_history(&db, "import").as_deref(), Some("failed"));
 }

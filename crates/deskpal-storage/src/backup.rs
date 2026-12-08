@@ -217,6 +217,14 @@ fn verify(zip_path: &Path, sandbox: &Path) -> Result<BackupManifest> {
             "backup schema {found} is newer than supported {SUPPORTED_VERSION}; update DeskPal"
         )));
     }
+    drop(conn);
+    // Dry-run the migrations on a copy so a bad older-schema backup is rejected up front.
+    let probe = sandbox.join("migrate_probe.db");
+    fs::copy(&db_path, &probe)?;
+    let mut pc = crate::db::open_connection(&probe)
+        .map_err(|e| StorageError::Backup(format!("backup cannot be migrated: {e}")))?;
+    crate::migrations::run(&mut pc)
+        .map_err(|e| StorageError::Backup(format!("backup cannot be migrated: {e}")))?;
     Ok(manifest)
 }
 
@@ -248,26 +256,44 @@ fn overwrite(
                 fs::copy(&from, snap(sfx))?;
             }
         }
-        let written = copy(src, live).and_then(|()| {
-            for sfx in ["-wal", "-shm"] {
-                let stale = sidecar(live, sfx);
-                if stale.exists() {
-                    fs::remove_file(stale)?;
+        let written = copy(src, live)
+            .and_then(|()| {
+                for sfx in ["-wal", "-shm"] {
+                    let stale = sidecar(live, sfx);
+                    if stale.exists() {
+                        fs::remove_file(stale)?;
+                    }
                 }
-            }
-            Ok(())
-        });
+                Ok(())
+            })
+            .map_err(StorageError::from)
+            // Open + migrate here so a bad file is rolled back before the pool reopens.
+            .and_then(|()| {
+                let mut c = crate::db::open_connection(live)?;
+                crate::migrations::run(&mut c).map(|_| ())
+            });
         if let Err(e) = written {
-            for sfx in ["", "-wal", "-shm"] {
-                let (from, to) = (snap(sfx), sidecar(live, sfx));
-                if from.exists() {
-                    fs::copy(&from, &to)?;
-                } else {
-                    let _ = fs::remove_file(&to);
+            let restored = (|| -> std::io::Result<()> {
+                for sfx in ["", "-wal", "-shm"] {
+                    let (from, to) = (snap(sfx), sidecar(live, sfx));
+                    if from.exists() {
+                        fs::copy(&from, &to)?;
+                    } else {
+                        let _ = fs::remove_file(&to);
+                    }
                 }
-            }
-            rolled_back = true;
-            return Err(e.into());
+                Ok(())
+            })();
+            return match restored {
+                Ok(()) => {
+                    rolled_back = true;
+                    Err(e)
+                }
+                Err(re) => Err(StorageError::Backup(format!(
+                    "import failed ({e}) and restoring the previous database also failed ({re});                      the live database may be damaged, snapshot is at {}",
+                    snap_dir.display()
+                ))),
+            };
         }
         Ok(())
     });

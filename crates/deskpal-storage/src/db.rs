@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use crate::{migrations, Result};
+use crate::{migrations, Result, StorageError};
 
 /// One writer and one reader connection. WAL lets reads proceed while a
 /// write is in progress; the writer mutex serializes all writes.
@@ -24,6 +24,13 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "cache_size", -2_000)?;
     Ok(conn)
+}
+
+/// Placeholder connection: any write fails loudly instead of landing in memory.
+fn unavailable() -> Result<Connection> {
+    let c = Connection::open_in_memory()?;
+    c.pragma_update(None, "query_only", true)?;
+    Ok(c)
 }
 
 fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
@@ -53,14 +60,25 @@ impl Db {
     pub fn swap_file(&self, f: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
         let mut w = lock(&self.writer);
         let mut r = lock(&self.reader);
-        *w = Connection::open_in_memory()?;
-        *r = Connection::open_in_memory()?;
+        *w = unavailable()?;
+        *r = unavailable()?;
         let result = f(&self.path);
-        let mut nw = open_connection(&self.path)?;
-        migrations::run(&mut nw)?;
-        *r = open_connection(&self.path)?;
-        *w = nw;
-        result
+        let reopened = open_connection(&self.path).and_then(|mut nw| {
+            migrations::run(&mut nw)?;
+            Ok((nw, open_connection(&self.path)?))
+        });
+        match reopened {
+            Ok((nw, nr)) => {
+                *w = nw;
+                *r = nr;
+                result
+            }
+            // The placeholders stay read-only, so nothing can be silently written to memory.
+            Err(e) => Err(StorageError::Backup(format!(
+                "database unavailable after import: {e}; snapshot at {}",
+                self.path.with_file_name("recovery_last_good").display()
+            ))),
+        }
     }
 
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
