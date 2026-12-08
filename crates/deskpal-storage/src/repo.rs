@@ -248,12 +248,13 @@ pub fn update_character(
     pack_id: &str,
     display_name: &str,
     persona_id: &str,
+    volume: f64,
     role_ids: &[String],
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     let n = tx.execute(
-        "UPDATE character_instances SET pack_id = ?2, display_name = ?3, persona_id = ?4, updated_at = ?5 WHERE id = ?1",
-        params![id, pack_id, display_name, persona_id, now_utc()],
+        "UPDATE character_instances SET pack_id = ?2, display_name = ?3, persona_id = ?4, volume = ?6, updated_at = ?5 WHERE id = ?1",
+        params![id, pack_id, display_name, persona_id, now_utc(), volume],
     )?;
     if n == 0 {
         return Err(not_found("character", id));

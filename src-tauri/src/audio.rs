@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use deskpal_core::audio::{select_sound, AudioMode, Decision, Mixer, SoundRef};
@@ -39,6 +41,7 @@ enum Cmd {
 
 pub struct AudioPlayer {
     tx: mpsc::Sender<Cmd>,
+    available: Arc<AtomicBool>,
 }
 
 impl AudioPlayer {
@@ -47,11 +50,21 @@ impl AudioPlayer {
         open: impl FnOnce() -> Result<Box<dyn Output>, String> + Send + 'static,
     ) -> AudioPlayer {
         let (tx, rx) = mpsc::channel();
+        let available = Arc::new(AtomicBool::new(false));
+        let flag = available.clone();
         std::thread::spawn(move || match open() {
-            Ok(out) => run(out, rx),
+            Ok(out) => {
+                flag.store(true, Ordering::SeqCst);
+                run(out, rx)
+            }
             Err(e) => tracing::warn!(error = %e, "no audio output; sound disabled"),
         });
-        AudioPlayer { tx }
+        AudioPlayer { tx, available }
+    }
+
+    /// False until the device opens, and for good if it fails to open.
+    pub fn is_available(&self) -> bool {
+        self.available.load(Ordering::SeqCst)
     }
 
     pub fn play(&self, req: PlayReq) {

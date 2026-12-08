@@ -365,7 +365,19 @@ pub struct CharacterUpdate {
     pub pack_id: String,
     pub display_name: String,
     pub persona_id: String,
+    pub volume: f64,
     pub role_ids: Vec<String>,
+}
+
+pub(crate) fn check_volume(v: f64) -> Result<(), IpcError> {
+    if v.is_finite() && (0.0..=1.0).contains(&v) {
+        return Ok(());
+    }
+    Err(ValidationError {
+        field: "volume".into(),
+        message: "must be between 0 and 1".into(),
+    }
+    .into())
 }
 
 /// Unknown persona/role ids are rejected by foreign keys (`constraint`).
@@ -384,6 +396,7 @@ pub async fn update_character(
         }
         .into());
     }
+    check_volume(update.volume)?;
     state.db.write(|c| {
         if let Err(e) = check_pack_id(c, &update.pack_id)? {
             return Ok(Err(e));
@@ -394,12 +407,51 @@ pub async fn update_character(
             &update.pack_id,
             name,
             &update.persona_id,
+            update.volume,
             &update.role_ids,
         )
         .map(Ok)
     })??;
     state.bus.publish(DomainEvent::CharacterUpdated { id });
     Ok(())
+}
+
+/// Plays the character's `alert` sound (or chime) at its effective volume.
+/// False when nothing will be heard: no device, muted/zero volume, or no sound for the pack.
+#[tauri::command]
+#[specta::specta]
+pub async fn play_test_sound(
+    state: State<'_, AppState>,
+    player: State<'_, crate::audio::AudioPlayer>,
+    character_id: String,
+) -> IpcResult<bool> {
+    let (ch, settings) = state.db.read(|c| {
+        let ch = repo::list_characters(c)?
+            .into_iter()
+            .find(|ch| ch.id == character_id)
+            .ok_or_else(|| StorageError::NotFound(format!("character {character_id}")))?;
+        Ok((ch, Settings::from_map(&repo::get_settings(c)?)))
+    })?;
+    let volume = deskpal_core::audio::effective_volume(
+        settings.global_mute,
+        settings.master_volume,
+        ch.volume,
+    );
+    if volume <= 0.0 || !player.is_available() {
+        return Ok(false);
+    }
+    let mut cache = std::collections::HashMap::new();
+    let Some(sound) = crate::audio::resolve(&state.packs_dir, &ch.pack_id, &mut cache, "alert")
+    else {
+        return Ok(false);
+    };
+    player.play(crate::audio::PlayReq {
+        sound,
+        volume,
+        priority: deskpal_core::scheduler::priority::OVERDUE,
+        mode: settings.audio_mode,
+    });
+    Ok(true)
 }
 
 // ---- character packs ----------------------------------------------------------
@@ -813,4 +865,21 @@ pub async fn list_backup_history(state: State<'_, AppState>) -> IpcResult<Vec<Ba
             created_at: r.created_at,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::check_volume;
+
+    #[test]
+    fn character_update_rejects_volume_out_of_range() {
+        for v in [1.5, -0.1, f64::NAN, f64::INFINITY] {
+            let e = check_volume(v).unwrap_err();
+            assert_eq!(
+                (e.code.as_str(), e.field.as_deref()),
+                ("validation", Some("volume"))
+            );
+        }
+        assert!(check_volume(0.0).is_ok() && check_volume(1.0).is_ok());
+    }
 }

@@ -46,6 +46,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::save_persona,
             ipc::delete_persona,
             ipc::update_character,
+            ipc::play_test_sound,
             ipc::set_hit_regions,
             ipc::snap_position,
             ipc::open_window,

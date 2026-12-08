@@ -26,6 +26,11 @@ export const commands = {
 	deletePersona: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_persona", { id }, options),
 	/**  Unknown persona/role ids are rejected by foreign keys (`constraint`). */
 	updateCharacter: (id: string, update: CharacterUpdate, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_character", { id, update }, options),
+	/**
+	 *  Plays the character's `alert` sound (or chime) at its effective volume.
+	 *  False when nothing will be heard: no device, muted/zero volume, or no sound for the pack.
+	 */
+	playTestSound: (characterId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("play_test_sound", { characterId }, options),
 	/**  The overlay reports where characters are; elsewhere clicks pass through. */
 	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
 	/**  Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom. */
@@ -135,6 +140,7 @@ export type CharacterUpdate = {
 	pack_id: string,
 	display_name: string,
 	persona_id: string,
+	volume: number | null,
 	role_ids: string[],
 };
 

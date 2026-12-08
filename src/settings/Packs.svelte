@@ -66,10 +66,26 @@
         pack_id: packId,
         display_name: c.display_name,
         persona_id: c.persona_id,
+        volume: c.volume,
         role_ids: c.role_ids,
       });
       return null;
     });
+
+  const setVolume = (c: CharacterInstance, v: number) =>
+    act(async () => {
+      await commands.updateCharacter(c.id, {
+        pack_id: c.pack_id,
+        display_name: c.display_name,
+        persona_id: c.persona_id,
+        volume: v,
+        role_ids: c.role_ids,
+      });
+      return null;
+    });
+
+  const testSound = (c: CharacterInstance) =>
+    act(async () => ((await commands.playTestSound(c.id)) ? null : "No sound (muted or no device)"));
 
   const addCharacter = () =>
     act(async () => {
@@ -122,6 +138,11 @@
             {/if}
           </select>
         </label>
+        <label>
+          Volume
+          <input type="range" min="0" max="1" step="0.05" disabled={busy} value={c.volume} onchange={(e) => setVolume(c, Number(e.currentTarget.value))} />
+        </label>
+        <button disabled={busy} onclick={() => testSound(c)}>Test sound</button>
       </li>
     {/each}
   </ul>
