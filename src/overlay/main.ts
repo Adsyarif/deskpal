@@ -1,6 +1,7 @@
-import { commands, events, type CharacterInstance, type HitRect } from "../shared/bindings";
+import { commands, events, type CharacterInstance, type HitMask, type HitRect } from "../shared/bindings";
 import { describeError } from "../shared/errors";
 import { clampPosition, placeBubble, shouldShow } from "./bubble";
+import { maskForPack } from "./mask";
 import { BUILTIN_PACK, createRenderer, loadPack, type CharacterRenderer, type PackManifest } from "./renderer";
 import { serialized } from "./serialize";
 import { StateMachine, isCharState } from "./state_machine";
@@ -13,6 +14,7 @@ interface Pal {
   el: HTMLDivElement;
   bubble: HTMLDivElement;
   renderer: CharacterRenderer;
+  mask: HitMask | null;
   sm: StateMachine;
   x: number;
   y: number;
@@ -28,9 +30,8 @@ const screenSize = () => ({ w: window.innerWidth, h: window.innerHeight });
 
 function reportHitRegions() {
   const rects: HitRect[] = dragging
-    ? [{ id: "", x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }] // keep the pointer while dragging
-    : pals.map((p) => ({ id: p.data.id, x: p.x, y: p.y, w: p.renderer.width, h: p.renderer.height }));
-  // shortcut: rectangular hit boxes; per-pixel alpha masks when odd-shaped packs arrive.
+    ? [{ id: "", x: 0, y: 0, w: window.innerWidth, h: window.innerHeight, mask: null }] // keep the pointer while dragging
+    : pals.map((p) => ({ id: p.data.id, x: p.x, y: p.y, w: p.renderer.width, h: p.renderer.height, mask: p.mask }));
   commands.setHitRegions(rects).catch((e) => console.error(describeError(e)));
 }
 
@@ -72,6 +73,7 @@ async function createPal(data: CharacterInstance, index: number, installed: stri
     el,
     bubble,
     renderer,
+    mask: renderer.image ? maskForPack(renderer.image, manifest) : null,
     sm: new StateMachine(manifest.states, manifest.fallback_state),
     ...pos,
     queue: [],

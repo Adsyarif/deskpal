@@ -21,6 +21,8 @@ export interface CharacterRenderer {
   /** Size in CSS px at scale 1. */
   readonly width: number;
   readonly height: number;
+  /** Source sheet, when the backend has one (used for hit masks). */
+  readonly image?: HTMLImageElement;
   play(state: CharState, now: number): void;
   draw(now: number): void;
   dispose(): void;
@@ -65,7 +67,7 @@ export class SpriteRenderer implements CharacterRenderer {
 
   constructor(
     private m: PackManifest,
-    private img: HTMLImageElement,
+    readonly image: HTMLImageElement,
     scale: number,
   ) {
     const s = m.sprite!;
@@ -95,7 +97,7 @@ export class SpriteRenderer implements CharacterRenderer {
     const sx = (frame % s.columns) * s.frame_width;
     const sy = spec.row * s.frame_height;
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    this.ctx.drawImage(this.img, sx, sy, s.frame_width, s.frame_height, 0, 0, this.canvas.width, this.canvas.height);
+    this.ctx.drawImage(this.image, sx, sy, s.frame_width, s.frame_height, 0, 0, this.canvas.width, this.canvas.height);
   }
 
   dispose() {

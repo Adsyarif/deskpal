@@ -99,7 +99,7 @@ fn spawn_hit_test(app: AppHandle) {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .iter()
-                .any(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+                .any(|r| crate::ipc::hit(r, x, y));
             if over == ignoring {
                 ignoring = !over;
                 if let Err(e) = win.set_ignore_cursor_events(ignoring) {

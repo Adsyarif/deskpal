@@ -604,6 +604,14 @@ pub async fn set_hotkeys(
     Ok(view)
 }
 
+/// Coarse alpha grid over a character box, row-major, nonzero = opaque.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct HitMask {
+    pub cols: u32,
+    pub rows: u32,
+    pub cells: Vec<u8>,
+}
+
 /// Overlay-relative rectangle in CSS (logical) pixels.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct HitRect {
@@ -612,6 +620,72 @@ pub struct HitRect {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    pub mask: Option<HitMask>,
+}
+
+/// True if (x, y) hits the rect and, when a valid mask exists, an opaque cell.
+/// A missing or malformed mask means the full rect.
+pub fn hit(r: &HitRect, x: f64, y: f64) -> bool {
+    if !(x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+        return false;
+    }
+    let Some(m) = &r.mask else { return true };
+    let (cols, rows) = (m.cols as usize, m.rows as usize);
+    if cols == 0 || rows == 0 || m.cells.len() != cols * rows {
+        return true;
+    }
+    let cx = (((x - r.x) / r.w * cols as f64) as usize).min(cols - 1);
+    let cy = (((y - r.y) / r.h * rows as f64) as usize).min(rows - 1);
+    m.cells[cy * cols + cx] != 0
+}
+
+#[cfg(test)]
+mod hit_tests {
+    use super::*;
+
+    fn rect(mask: Option<HitMask>) -> HitRect {
+        HitRect {
+            id: "a".into(),
+            x: 10.0,
+            y: 10.0,
+            w: 200.0,
+            h: 100.0,
+            mask,
+        }
+    }
+    fn mask(cols: u32, rows: u32, cells: Vec<u8>) -> Option<HitMask> {
+        Some(HitMask { cols, rows, cells })
+    }
+
+    #[test]
+    fn mask_null_means_full_rect() {
+        assert!(hit(&rect(None), 50.0, 50.0));
+    }
+
+    #[test]
+    fn hit_uses_fraction_of_box() {
+        let r = rect(mask(2, 1, vec![0, 1]));
+        assert!(!hit(&r, 50.0, 50.0));
+        assert!(hit(&r, 150.0, 50.0));
+    }
+
+    #[test]
+    fn edge_cell_clamped() {
+        let r = rect(mask(2, 2, vec![0, 0, 0, 1]));
+        assert!(hit(&r, r.x + r.w - 0.0001, r.y + r.h - 0.0001));
+    }
+
+    #[test]
+    fn bad_mask_len_treated_as_full_rect() {
+        assert!(hit(&rect(mask(2, 2, vec![0])), 50.0, 50.0));
+        assert!(hit(&rect(mask(0, 0, vec![])), 50.0, 50.0));
+    }
+
+    #[test]
+    fn outside_rect_false() {
+        assert!(!hit(&rect(None), 5.0, 50.0));
+        assert!(!hit(&rect(None), 210.0, 50.0));
+    }
 }
 
 /// The overlay reports where characters are; elsewhere clicks pass through.

@@ -32,7 +32,7 @@ export const commands = {
 	 */
 	playTestSound: (characterId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("play_test_sound", { characterId }, options),
 	/**  The overlay reports where characters are; elsewhere clicks pass through. */
-	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
+	setHitRegions: (rects: HitRect_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
 	/**  Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom. */
 	snapPosition: (rect: Rect, options?: InvokeOptions) => __TAURI_INVOKE<SnapPoint | null>("snap_position", { rect }, options),
 	openWindow: (kind: WindowKind, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_window", { kind }, options),
@@ -151,13 +151,34 @@ export type DomainEventMsg = DomainEvent;
 
 export type ExportFormat = "csv" | "markdown";
 
+/**  Coarse alpha grid over a character box, row-major, nonzero = opaque. */
+export type HitMask = {
+	cols: number,
+	rows: number,
+	cells: number[],
+};
+
 /**  Overlay-relative rectangle in CSS (logical) pixels. */
-export type HitRect = {
+export type HitRect = HitRect_Serialize | HitRect_Deserialize;
+
+/**  Overlay-relative rectangle in CSS (logical) pixels. */
+export type HitRect_Deserialize = {
 	id: string,
 	x: number | null,
 	y: number | null,
 	w: number | null,
 	h: number | null,
+	mask?: HitMask | null,
+};
+
+/**  Overlay-relative rectangle in CSS (logical) pixels. */
+export type HitRect_Serialize = {
+	id: string,
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+	mask: HitMask | null,
 };
 
 export type HotkeyStatus = HotkeyStatus_Serialize | HotkeyStatus_Deserialize;
