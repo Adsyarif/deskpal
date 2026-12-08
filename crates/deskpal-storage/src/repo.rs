@@ -125,6 +125,36 @@ pub fn list_characters(conn: &Connection) -> Result<Vec<CharacterInstance>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Replaces a character's name, persona and roles in one transaction.
+pub fn update_character(
+    conn: &Connection,
+    id: &str,
+    display_name: &str,
+    persona_id: &str,
+    role_ids: &[String],
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let n = tx.execute(
+        "UPDATE character_instances SET display_name = ?2, persona_id = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, display_name, persona_id, now_utc()],
+    )?;
+    if n == 0 {
+        return Err(not_found("character", id));
+    }
+    tx.execute(
+        "DELETE FROM character_roles WHERE character_id = ?1",
+        params![id],
+    )?;
+    for role in role_ids {
+        tx.execute(
+            "INSERT INTO character_roles (character_id, role_id) VALUES (?1, ?2)",
+            params![id, role],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn update_character_position(conn: &Connection, p: &PositionUpdate) -> Result<()> {
     let n = conn.execute(
         "UPDATE character_instances SET pos_x = ?2, pos_y = ?3, monitor_id = ?4, updated_at = ?5 WHERE id = ?1",

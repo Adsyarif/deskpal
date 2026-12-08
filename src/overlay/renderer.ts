@@ -1,0 +1,93 @@
+import type { CharState, StateSpec } from "./state_machine";
+
+/** Character pack manifest v2 (sprite renderer; gltf/vrm reserved). */
+export interface PackManifest {
+  manifest_version: 2;
+  id: string;
+  name: string;
+  renderer: "sprite" | "gltf" | "vrm";
+  sprite?: { image: string; frame_width: number; frame_height: number; columns: number };
+  states: Partial<Record<CharState, StateSpec & { row: number; frames: number; fps: number }>>;
+  fallback_state: CharState;
+  /** Point inside a frame that sits on the floor / position. */
+  anchor: { x: number; y: number };
+  bubble_offset: { x: number; y: number };
+  floor_mode: "ground" | "float";
+}
+
+/** Backend-neutral renderer: overlay logic never knows sprite vs 3D. */
+export interface CharacterRenderer {
+  readonly canvas: HTMLCanvasElement;
+  /** Size in CSS px at scale 1. */
+  readonly width: number;
+  readonly height: number;
+  play(state: CharState, now: number): void;
+  draw(now: number): void;
+  dispose(): void;
+}
+
+export async function loadPack(packId: string): Promise<{ manifest: PackManifest; base: string }> {
+  const base = `/packs/${encodeURIComponent(packId)}/`;
+  const res = await fetch(base + "manifest.json");
+  if (!res.ok) throw new Error(`pack ${packId}: manifest ${res.status}`);
+  return { manifest: (await res.json()) as PackManifest, base };
+}
+
+export async function createRenderer(manifest: PackManifest, base: string, scale: number): Promise<CharacterRenderer> {
+  // shortcut: sprite only; gltf/vrm backends get lazy-loaded here via dynamic import when added.
+  if (manifest.renderer !== "sprite" || !manifest.sprite) {
+    throw new Error(`renderer "${manifest.renderer}" not supported yet`);
+  }
+  const img = new Image();
+  img.src = base + manifest.sprite.image;
+  await img.decode();
+  return new SpriteRenderer(manifest, img, scale);
+}
+
+export class SpriteRenderer implements CharacterRenderer {
+  readonly canvas = document.createElement("canvas");
+  readonly width: number;
+  readonly height: number;
+  private state: CharState = "idle";
+  private since = 0;
+  private ctx: CanvasRenderingContext2D;
+
+  constructor(
+    private m: PackManifest,
+    private img: HTMLImageElement,
+    scale: number,
+  ) {
+    const s = m.sprite!;
+    this.width = s.frame_width * scale;
+    this.height = s.frame_height * scale;
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.round(this.width * dpr);
+    this.canvas.height = Math.round(this.height * dpr);
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
+    this.ctx = this.canvas.getContext("2d")!;
+  }
+
+  play(state: CharState, now: number) {
+    if (state !== this.state) {
+      this.state = state;
+      this.since = now;
+    }
+  }
+
+  draw(now: number) {
+    const s = this.m.sprite!;
+    const spec = this.m.states[this.state] ?? this.m.states[this.m.fallback_state] ?? this.m.states.idle;
+    if (!spec) return;
+    const n = Math.floor(((now - this.since) / 1000) * spec.fps);
+    const frame = spec.loop ? n % spec.frames : Math.min(n % spec.frames, spec.frames - 1);
+    const sx = (frame % s.columns) * s.frame_width;
+    const sy = spec.row * s.frame_height;
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.ctx.drawImage(this.img, sx, sy, s.frame_width, s.frame_height, 0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  dispose() {
+    this.canvas.remove();
+  }
+}

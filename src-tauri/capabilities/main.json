@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Settings/debug window: core events only. App commands are added per window as features land.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "App windows: core events/window basics only. Overlay needs no extra OS permissions; click-through is driven from Rust.",
+  "windows": ["main", "overlay", "board", "onboarding"],
+  "permissions": ["core:default", "core:window:allow-close"]
 }

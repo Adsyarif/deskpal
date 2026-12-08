@@ -3,6 +3,7 @@
 
 pub mod events;
 pub mod models;
+pub mod scheduler;
 pub mod validation;
 
 pub use events::{DomainEvent, EventBus};

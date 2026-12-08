@@ -173,3 +173,102 @@ pub async fn set_settings(state: State<'_, AppState>, patch: SettingsPatch) -> I
     }
     Ok(Settings::from_map(&map))
 }
+
+/// Persona fields the UI needs (templates stay server-side).
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PersonaSummary {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_personas(state: State<'_, AppState>) -> IpcResult<Vec<PersonaSummary>> {
+    Ok(state
+        .db
+        .read(repo::list_personas)?
+        .into_iter()
+        .map(|p| PersonaSummary {
+            id: p.id,
+            name: p.name,
+            description: p.description,
+        })
+        .collect())
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+pub struct CharacterUpdate {
+    pub display_name: String,
+    pub persona_id: String,
+    pub role_ids: Vec<String>,
+}
+
+/// Unknown persona/role ids are rejected by foreign keys (`constraint`).
+#[tauri::command]
+#[specta::specta]
+pub async fn update_character(
+    state: State<'_, AppState>,
+    id: String,
+    update: CharacterUpdate,
+) -> IpcResult<()> {
+    let name = update.display_name.trim();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err(ValidationError {
+            field: "display_name".into(),
+            message: "must be 1-40 characters".into(),
+        }
+        .into());
+    }
+    state
+        .db
+        .write(|c| repo::update_character(c, &id, name, &update.persona_id, &update.role_ids))?;
+    state.bus.publish(DomainEvent::CharacterUpdated { id });
+    Ok(())
+}
+
+/// Overlay-relative rectangle in CSS (logical) pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+pub struct HitRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// The overlay reports where characters are; elsewhere clicks pass through.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_hit_regions(state: State<'_, AppState>, rects: Vec<HitRect>) -> IpcResult<()> {
+    *state.hit_regions.lock().unwrap_or_else(|e| e.into_inner()) = rects;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowKind {
+    Board,
+    Settings,
+    Onboarding,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn open_window(app: tauri::AppHandle, kind: WindowKind) -> IpcResult<()> {
+    crate::windows::open(&app, kind).map_err(|e| IpcError {
+        code: "internal".into(),
+        message: e.to_string(),
+        field: None,
+    })
+}
+
+/// Something a character should do/say (event name: `character-event`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct CharacterEvent {
+    /// `None` = every character.
+    pub character_id: Option<String>,
+    /// One of the 7 overlay states (`talk`, `alert`, `sleep`, ...).
+    pub state: String,
+    pub text: String,
+    pub priority: u8,
+}

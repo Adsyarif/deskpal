@@ -75,6 +75,10 @@
 
 <main>
   <h1>DeskPal</h1>
+  <p>
+    <button onclick={() => unwrap(commands.openWindow("board"))}>Open board</button>
+    <button onclick={() => unwrap(commands.openWindow("onboarding"))}>Character & onboarding</button>
+  </p>
   <p class="muted">Phase 1 debug panel: storage + IPC.</p>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}

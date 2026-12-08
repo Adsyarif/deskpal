@@ -14,6 +14,7 @@ pub enum DomainEvent {
     TaskUpdated { id: String },
     TaskCompleted { id: String },
     CharacterMoved { id: String },
+    CharacterUpdated { id: String },
     WellbeingRuleChanged { id: String },
     SettingChanged { key: String },
 }

@@ -1,0 +1,196 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { commands, events, type Task, type TaskInput_Deserialize } from "../shared/bindings";
+  import { describeError } from "../shared/errors";
+
+  const COLORS = ["#FFE680", "#FFB3C7", "#B8E0FF", "#C5F0B8", "#E3C8FF"];
+  const CARD_W = 200;
+
+  let tasks = $state<Task[]>([]);
+  let showDone = $state(false);
+  let error = $state("");
+  let title = $state("");
+  let deadline = $state("");
+  let color = $state(COLORS[0]);
+  let now = $state(Date.now());
+
+  // Live drag position for one card, kept out of `tasks` until the drop is saved.
+  let drag = $state<{ id: string; x: number; y: number; offX: number; offY: number } | null>(null);
+
+  const visible = $derived(tasks.filter((t) => showDone || t.status === "open"));
+
+  async function run<T>(p: Promise<T>): Promise<T | undefined> {
+    try {
+      const v = await p;
+      error = "";
+      return v;
+    } catch (e) {
+      error = describeError(e);
+      return undefined;
+    }
+  }
+
+  async function refresh() {
+    tasks = (await run(commands.listTasks())) ?? tasks;
+  }
+
+  function toInput(t: Task, patch: Partial<TaskInput_Deserialize> = {}): TaskInput_Deserialize {
+    return {
+      title: t.title,
+      body: t.body,
+      color: t.color,
+      tags: t.tags,
+      start_at: t.start_at,
+      deadline: t.deadline,
+      board_x: t.board_x,
+      board_y: t.board_y,
+      ...patch,
+    };
+  }
+
+  /** Cards without a saved spot flow into a grid. */
+  function pos(t: Task, i: number) {
+    if (drag?.id === t.id) return { x: drag.x, y: drag.y };
+    if (t.board_x != null && t.board_y != null) return { x: t.board_x, y: t.board_y };
+    return { x: 16 + (i % 4) * (CARD_W + 16), y: 16 + Math.floor(i / 4) * 180 };
+  }
+
+  async function add(e: SubmitEvent) {
+    e.preventDefault();
+    const created = await run(
+      commands.createTask({
+        title,
+        body: "",
+        color,
+        tags: [],
+        start_at: null,
+        deadline: deadline ? new Date(deadline).toISOString() : null,
+        board_x: null,
+        board_y: null,
+      }),
+    );
+    if (created) {
+      title = "";
+      deadline = "";
+      await refresh();
+    }
+  }
+
+  async function saveBody(t: Task, body: string) {
+    if (body !== t.body && (await run(commands.updateTask(t.id, toInput(t, { body }))))) await refresh();
+  }
+
+  async function complete(t: Task) {
+    if (await run(commands.completeTask(t.id))) await refresh();
+  }
+
+  function startDrag(e: PointerEvent, t: Task, i: number) {
+    if ((e.target as HTMLElement).closest("button, textarea")) return;
+    const p = pos(t, i);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag = { id: t.id, x: p.x, y: p.y, offX: e.clientX - p.x, offY: e.clientY - p.y };
+  }
+
+  function moveDrag(e: PointerEvent) {
+    if (drag) {
+      drag.x = Math.max(0, e.clientX - drag.offX);
+      drag.y = Math.max(0, e.clientY - drag.offY);
+    }
+  }
+
+  async function endDrag(t: Task) {
+    if (!drag || drag.id !== t.id) return;
+    const { x, y } = drag;
+    drag = null;
+    if (x === t.board_x && y === t.board_y) return;
+    t.board_x = x; // optimistic, avoids a jump back before refresh
+    t.board_y = y;
+    await run(commands.updateTask(t.id, toInput(t, { board_x: x, board_y: y })));
+    await refresh();
+  }
+
+  function dueLabel(t: Task): { text: string; cls: string } | null {
+    if (!t.deadline) return null;
+    const ms = new Date(t.deadline).getTime() - now;
+    const text = new Date(t.deadline).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+    if (t.status === "done") return { text, cls: "" };
+    if (ms <= 0) return { text: `Overdue · ${text}`, cls: "overdue" };
+    if (ms <= 15 * 60_000) return { text: `Due soon · ${text}`, cls: "soon" };
+    return { text, cls: "" };
+  }
+
+  onMount(() => {
+    void refresh();
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    const unlisten = events.domainEventMsg.listen(({ payload }) => {
+      if (payload.type.startsWith("task_") && !drag) void refresh();
+    });
+    return () => {
+      clearInterval(timer);
+      void unlisten.then((f) => f());
+    };
+  });
+</script>
+
+<header>
+  <form onsubmit={add}>
+    <input placeholder="New sticky note…" bind:value={title} maxlength="200" required aria-label="Title" />
+    <input type="datetime-local" bind:value={deadline} aria-label="Deadline" />
+    <div class="swatches" role="radiogroup" aria-label="Color">
+      {#each COLORS as c (c)}
+        <button type="button" class="swatch" class:sel={c === color} style:background={c} aria-label={c} aria-checked={c === color} role="radio" onclick={() => (color = c)}></button>
+      {/each}
+    </div>
+    <button type="submit">Add</button>
+  </form>
+  <label><input type="checkbox" bind:checked={showDone} /> Show done</label>
+</header>
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+<main>
+  {#each visible as t, i (t.id)}
+    {@const p = pos(t, i)}
+    {@const due = dueLabel(t)}
+    <article
+      class="card"
+      class:done={t.status === "done"}
+      class:lifted={drag?.id === t.id}
+      style:background={t.color}
+      style:transform={`translate(${p.x}px, ${p.y}px)`}
+      onpointerdown={(e) => startDrag(e, t, i)}
+      onpointermove={moveDrag}
+      onpointerup={() => endDrag(t)}
+    >
+      <h3>{t.title}</h3>
+      <textarea placeholder="Notes" value={t.body} maxlength="5000" onchange={(e) => saveBody(t, e.currentTarget.value)} aria-label="Notes"></textarea>
+      <footer>
+        {#if due}<span class={due.cls}>{due.text}</span>{:else}<span></span>{/if}
+        {#if t.status === "open"}<button onclick={() => complete(t)} aria-label="Mark done">✓</button>{/if}
+      </footer>
+    </article>
+  {:else}
+    <p class="empty">No notes yet. Add one above.</p>
+  {/each}
+</main>
+
+<style>
+  :global(body) { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f3f1ec; }
+  header { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 16px; background: #fff; border-bottom: 1px solid #ddd; position: sticky; top: 0; z-index: 10; }
+  form { display: flex; gap: 8px; align-items: center; }
+  form input:first-child { width: 240px; }
+  .swatches { display: flex; gap: 4px; }
+  .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+  .swatch.sel { border-color: #333; }
+  main { position: relative; min-height: calc(100vh - 60px); }
+  .card { position: absolute; left: 0; top: 0; width: 200px; min-height: 150px; padding: 10px; box-sizing: border-box; box-shadow: 0 2px 6px rgba(0,0,0,.18); cursor: grab; touch-action: none; display: flex; flex-direction: column; }
+  .card.lifted { cursor: grabbing; box-shadow: 0 8px 20px rgba(0,0,0,.3); z-index: 5; }
+  .card.done { opacity: 0.55; }
+  .card.done h3 { text-decoration: line-through; }
+  h3 { margin: 0 0 6px; font-size: 15px; word-break: break-word; }
+  textarea { flex: 1; min-height: 60px; background: transparent; border: none; resize: none; font: inherit; font-size: 13px; }
+  footer { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+  .overdue { color: #b3261e; font-weight: 600; }
+  .soon { color: #a15c00; font-weight: 600; }
+  .error { color: #b3261e; margin: 8px 16px; }
+  .empty { padding: 24px; color: #777; }
+</style>

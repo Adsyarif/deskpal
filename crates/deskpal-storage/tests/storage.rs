@@ -1,4 +1,4 @@
-﻿use deskpal_core::models::{PositionUpdate, TaskInput, TaskStatus, WellbeingRuleUpdate};
+use deskpal_core::models::{PositionUpdate, TaskInput, TaskStatus, WellbeingRuleUpdate};
 use deskpal_storage::db::open_connection;
 use deskpal_storage::migrations::{migrate_to, user_version, SUPPORTED_VERSION};
 use deskpal_storage::{repo, Db, StorageError};
@@ -236,4 +236,40 @@ fn wellbeing_settings_position_and_logs() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn update_character_replaces_persona_and_roles() {
+    let (_d, db) = fresh();
+    let ch = db
+        .write(|c| {
+            repo::create_character(
+                c,
+                "pal_classic",
+                "Pal",
+                "persona_cheerful",
+                &["role_admin".into()],
+            )
+        })
+        .unwrap();
+    db.write(|c| {
+        repo::update_character(
+            c,
+            &ch.id,
+            "Mochi",
+            "persona_calm",
+            &["role_deadline".into(), "role_wellness".into()],
+        )
+    })
+    .unwrap();
+    let got = db.read(repo::list_characters).unwrap().remove(0);
+    assert_eq!(
+        (got.display_name.as_str(), got.persona_id.as_str()),
+        ("Mochi", "persona_calm")
+    );
+    assert_eq!(got.role_ids, vec!["role_deadline", "role_wellness"]);
+    let err = db
+        .write(|c| repo::update_character(c, "missing", "x", "persona_calm", &[]))
+        .unwrap_err();
+    assert!(matches!(err, StorageError::NotFound(_)));
 }

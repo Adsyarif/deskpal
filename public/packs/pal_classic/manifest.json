@@ -1,0 +1,75 @@
+{
+  "manifest_version": 2,
+  "id": "pal_classic",
+  "name": "Pal",
+  "renderer": "sprite",
+  "sprite": {
+    "image": "sheet.svg",
+    "frame_width": 128,
+    "frame_height": 128,
+    "columns": 4
+  },
+  "states": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "walk": {
+      "row": 1,
+      "frames": 4,
+      "fps": 8,
+      "loop": true
+    },
+    "talk": {
+      "row": 2,
+      "frames": 4,
+      "fps": 6,
+      "loop": false,
+      "duration_ms": 3000
+    },
+    "alert": {
+      "row": 3,
+      "frames": 4,
+      "fps": 10,
+      "loop": false,
+      "duration_ms": 3000
+    },
+    "happy": {
+      "row": 4,
+      "frames": 4,
+      "fps": 8,
+      "loop": false,
+      "duration_ms": 1500
+    },
+    "sleep": {
+      "row": 5,
+      "frames": 4,
+      "fps": 2,
+      "loop": true
+    },
+    "drag": {
+      "row": 6,
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    }
+  },
+  "fallback_state": "idle",
+  "anchor": {
+    "x": 64,
+    "y": 120
+  },
+  "bubble_offset": {
+    "x": 0,
+    "y": -4
+  },
+  "floor_mode": "ground",
+  "capabilities": {
+    "can_walk": true,
+    "has_expressions": false,
+    "has_voice": false,
+    "can_sit_on_window": false
+  }
+}

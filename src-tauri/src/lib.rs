@@ -1,15 +1,23 @@
 //! DeskPal app shell: wires storage, the event bus and IPC into Tauri.
 
+mod idle;
 mod ipc;
+mod reminders;
+mod tray;
+mod windows;
 
+use std::sync::Mutex;
+
+use deskpal_core::models::Settings;
 use deskpal_core::EventBus;
-use deskpal_storage::Db;
+use deskpal_storage::{repo, Db};
 use tauri::Manager;
 use tauri_specta::{collect_commands, collect_events, Builder, Event};
 
 pub struct AppState {
     pub db: Db,
     pub bus: EventBus,
+    pub hit_regions: Mutex<Vec<ipc::HitRect>>,
 }
 
 fn specta_builder() -> Builder<tauri::Wry> {
@@ -25,8 +33,12 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::update_wellbeing_rule,
             ipc::get_settings,
             ipc::set_settings,
+            ipc::list_personas,
+            ipc::update_character,
+            ipc::set_hit_regions,
+            ipc::open_window,
         ])
-        .events(collect_events![ipc::DomainEventMsg])
+        .events(collect_events![ipc::DomainEventMsg, ipc::CharacterEvent])
 }
 
 const BINDINGS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/shared/bindings.ts");
@@ -78,8 +90,37 @@ pub fn run() {
                 }
             });
 
-            app.manage(AppState { db, bus });
+            // First run gets one default character with every built-in role.
+            if db.read(repo::list_characters)?.is_empty() {
+                let roles = ["role_admin", "role_deadline", "role_wellness"].map(String::from);
+                db.write(|c| {
+                    repo::create_character(c, "pal_classic", "Pal", "persona_cheerful", &roles)
+                })?;
+            }
+            let settings = Settings::from_map(&db.read(repo::get_settings)?);
+
+            app.manage(AppState {
+                db,
+                bus,
+                hit_regions: Mutex::new(Vec::new()),
+            });
+            let handle = app.handle();
+            tray::create(handle, &settings)?;
+            windows::create_overlay(handle)?;
+            if !settings.onboarding_done {
+                windows::open(handle, ipc::WindowKind::Onboarding)?;
+            }
+            tauri::async_runtime::spawn(reminders::run(handle.clone()));
             Ok(())
+        })
+        .on_window_event(|win, ev| {
+            // Settings hides to the tray; the app lives until "Quit".
+            if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                if win.label() == "main" {
+                    api.prevent_close();
+                    let _ = win.hide();
+                }
+            }
         })
         .run(tauri::generate_context!())
         .expect("error while running DeskPal");

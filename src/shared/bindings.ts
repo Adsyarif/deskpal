@@ -17,14 +17,44 @@ export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
 	/**  Writes every set field in one transaction and returns the full settings. */
 	setSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_settings", { patch }, options),
+	listPersonas: (options?: InvokeOptions) => __TAURI_INVOKE<PersonaSummary[]>("list_personas", undefined, options),
+	/**  Unknown persona/role ids are rejected by foreign keys (`constraint`). */
+	updateCharacter: (id: string, update: CharacterUpdate, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_character", { id, update }, options),
+	/**  The overlay reports where characters are; elsewhere clicks pass through. */
+	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
+	openWindow: (kind: WindowKind, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_window", { kind }, options),
 };
 
 /** Events */
 export const events = {
+	characterEvent: makeEvent<CharacterEvent_Serialize, CharacterEvent_Deserialize>("character-event"),
 	domainEventMsg: makeEvent<DomainEventMsg, DomainEventMsg>("domain-event-msg"),
 };
 
 /* Types */
+/**  Something a character should do/say (event name: `character-event`). */
+export type CharacterEvent = CharacterEvent_Serialize | CharacterEvent_Deserialize;
+
+/**  Something a character should do/say (event name: `character-event`). */
+export type CharacterEvent_Deserialize = {
+	/**  `None` = every character. */
+	character_id?: string | null,
+	/**  One of the 7 overlay states (`talk`, `alert`, `sleep`, ...). */
+	state: string,
+	text: string,
+	priority: number,
+};
+
+/**  Something a character should do/say (event name: `character-event`). */
+export type CharacterEvent_Serialize = {
+	/**  `None` = every character. */
+	character_id: string | null,
+	/**  One of the 7 overlay states (`talk`, `alert`, `sleep`, ...). */
+	state: string,
+	text: string,
+	priority: number,
+};
+
 export type CharacterInstance = CharacterInstance_Serialize | CharacterInstance_Deserialize;
 
 export type CharacterInstance_Deserialize = {
@@ -55,10 +85,24 @@ export type CharacterInstance_Serialize = {
 	is_visible: boolean,
 };
 
-export type DomainEvent = { type: "task_created"; id: string } | { type: "task_updated"; id: string } | { type: "task_completed"; id: string } | { type: "character_moved"; id: string } | { type: "wellbeing_rule_changed"; id: string } | { type: "setting_changed"; key: string };
+export type CharacterUpdate = {
+	display_name: string,
+	persona_id: string,
+	role_ids: string[],
+};
+
+export type DomainEvent = { type: "task_created"; id: string } | { type: "task_updated"; id: string } | { type: "task_completed"; id: string } | { type: "character_moved"; id: string } | { type: "character_updated"; id: string } | { type: "wellbeing_rule_changed"; id: string } | { type: "setting_changed"; key: string };
 
 /**  Frontend-facing wrapper around internal bus events (event name: `domain-event-msg`). */
 export type DomainEventMsg = DomainEvent;
+
+/**  Overlay-relative rectangle in CSS (logical) pixels. */
+export type HitRect = {
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+};
 
 export type IpcError = IpcError_Serialize | IpcError_Deserialize;
 
@@ -77,6 +121,13 @@ export type IpcError_Serialize = {
 };
 
 export type Locale = "en" | "id";
+
+/**  Persona fields the UI needs (templates stay server-side). */
+export type PersonaSummary = {
+	id: string,
+	name: string,
+	description: string,
+};
 
 export type PositionUpdate = PositionUpdate_Serialize | PositionUpdate_Deserialize;
 
@@ -207,6 +258,8 @@ export type WellbeingRuleUpdate = {
 	active_from: string,
 	active_to: string,
 };
+
+export type WindowKind = "board" | "settings" | "onboarding";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
