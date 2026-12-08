@@ -58,8 +58,10 @@
       return "Pack deleted.";
     });
 
-  const setPack = (c: CharacterInstance, packId: string) =>
+  const setPack = (c: CharacterInstance, select: HTMLSelectElement) =>
     act(async () => {
+      const packId = select.value;
+      select.value = c.pack_id; // show the stored pack until the refresh confirms the change
       await commands.updateCharacter(c.id, {
         pack_id: packId,
         display_name: c.display_name,
@@ -112,7 +114,7 @@
           <select
             disabled={busy}
             value={c.pack_id}
-            onchange={(e) => setPack(c, e.currentTarget.value)}
+            onchange={(e) => setPack(c, e.currentTarget)}
           >
             {#each packs as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
             {#if !packs.some((p) => p.id === c.pack_id)}

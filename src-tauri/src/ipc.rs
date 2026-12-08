@@ -384,8 +384,10 @@ pub async fn update_character(
         }
         .into());
     }
-    check_pack_id(&state, &update.pack_id)?;
     state.db.write(|c| {
+        if let Err(e) = check_pack_id(c, &update.pack_id)? {
+            return Ok(Err(e));
+        }
         repo::update_character(
             c,
             &id,
@@ -394,7 +396,8 @@ pub async fn update_character(
             &update.persona_id,
             &update.role_ids,
         )
-    })?;
+        .map(Ok)
+    })??;
     state.bus.publish(DomainEvent::CharacterUpdated { id });
     Ok(())
 }
@@ -427,21 +430,20 @@ fn pack_info(p: repo::PackRow) -> PackInfo {
 }
 
 /// `pack_id` must be the built-in pack or an installed one.
-fn check_pack_id(state: &AppState, pack_id: &str) -> IpcResult<()> {
-    if pack_id == BUILTIN_PACK
-        || state
-            .db
-            .read(repo::list_packs)?
-            .iter()
-            .any(|p| p.id == pack_id)
-    {
-        return Ok(());
+/// Outer error is storage, inner is the `validation` answer. Called inside the
+/// mutating write closure so a concurrent `delete_pack` cannot race the check.
+fn check_pack_id(
+    c: &deskpal_storage::rusqlite::Connection,
+    pack_id: &str,
+) -> Result<IpcResult<()>, StorageError> {
+    if pack_id == BUILTIN_PACK || repo::list_packs(c)?.iter().any(|p| p.id == pack_id) {
+        return Ok(Ok(()));
     }
-    Err(ValidationError {
+    Ok(Err(ValidationError {
         field: "pack_id".into(),
         message: "unknown character pack".into(),
     }
-    .into())
+    .into()))
 }
 
 #[tauri::command]
@@ -503,10 +505,12 @@ pub async fn create_character(
     state: State<'_, AppState>,
     pack_id: String,
 ) -> IpcResult<CharacterInstance> {
-    check_pack_id(&state, &pack_id)?;
-    let ch = state
-        .db
-        .write(|c| repo::create_character(c, &pack_id, "Pal", "persona_cheerful", &[]))?;
+    let ch = state.db.write(|c| {
+        if let Err(e) = check_pack_id(c, &pack_id)? {
+            return Ok(Err(e));
+        }
+        repo::create_character(c, &pack_id, "Pal", "persona_cheerful", &[]).map(Ok)
+    })??;
     state
         .bus
         .publish(DomainEvent::CharacterUpdated { id: ch.id.clone() });

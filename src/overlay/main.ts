@@ -2,6 +2,7 @@ import { commands, events, type CharacterInstance, type HitRect } from "../share
 import { describeError } from "../shared/errors";
 import { clampPosition, placeBubble } from "./bubble";
 import { BUILTIN_PACK, createRenderer, loadPack, type CharacterRenderer, type PackManifest } from "./renderer";
+import { serialized } from "./serialize";
 import { StateMachine, isCharState } from "./state_machine";
 
 const BUBBLE_MS = 6000;
@@ -161,7 +162,9 @@ function frame() {
   }
 }
 
-async function load() {
+const load = serialized(loadOnce);
+
+async function loadOnce() {
   for (const p of pals) {
     p.renderer.dispose();
     p.el.remove();
