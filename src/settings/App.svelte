@@ -5,8 +5,9 @@
   import Backup from "./Backup.svelte";
   import Builders from "./Builders.svelte";
   import Packs from "./Packs.svelte";
+  import Hotkeys from "./Hotkeys.svelte";
 
-  let tab = $state<"general" | "builders" | "packs" | "backup">("general");
+  let tab = $state<"general" | "builders" | "packs" | "hotkeys" | "backup">("general");
 
   let settings = $state<Settings | null>(null);
   let rules = $state<WellbeingRule[]>([]);
@@ -96,6 +97,7 @@
     <button class:active={tab === "general"} aria-pressed={tab === "general"} onclick={() => (tab = "general")}>General</button>
     <button class:active={tab === "builders"} aria-pressed={tab === "builders"} onclick={() => (tab = "builders")}>Roles & Personas</button>
     <button class:active={tab === "packs"} aria-pressed={tab === "packs"} onclick={() => (tab = "packs")}>Packs</button>
+    <button class:active={tab === "hotkeys"} aria-pressed={tab === "hotkeys"} onclick={() => (tab = "hotkeys")}>Hotkeys</button>
     <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>Backup</button>
   </p>
 
@@ -166,6 +168,8 @@
     <Builders />
   {:else if tab === "packs"}
     <Packs />
+  {:else if tab === "hotkeys"}
+    <Hotkeys />
   {:else}
     <Backup />
   {/if}

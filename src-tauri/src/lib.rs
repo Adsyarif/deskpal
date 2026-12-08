@@ -1,5 +1,6 @@
 //! DeskPal app shell: wires storage, the event bus and IPC into Tauri.
 
+mod hotkeys;
 mod idle;
 mod ipc;
 mod packs_protocol;
@@ -55,6 +56,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::import_pack,
             ipc::delete_pack,
             ipc::create_character,
+            ipc::get_hotkeys,
+            ipc::set_hotkeys,
         ])
         .events(collect_events![ipc::DomainEventMsg, ipc::CharacterEvent])
 }
@@ -80,6 +83,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(hotkeys::plugin())
         .invoke_handler(builder.invoke_handler())
         .register_uri_scheme_protocol("pack", packs_protocol::handle)
         .setup(move |app| {
@@ -129,7 +133,8 @@ pub fn run() {
                 packs_dir,
             });
             let handle = app.handle();
-            tray::create(handle, &settings)?;
+            hotkeys::init(handle);
+            tray::create(handle)?;
             windows::create_overlay(handle)?;
             if !settings.onboarding_done {
                 windows::open(handle, ipc::WindowKind::Onboarding)?;

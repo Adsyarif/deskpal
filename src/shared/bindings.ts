@@ -41,6 +41,9 @@ export const commands = {
 	deletePack: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_pack", { id }, options),
 	/**  Adds a character with default name, persona and no roles. */
 	createCharacter: (packId: string, options?: InvokeOptions) => __TAURI_INVOKE<CharacterInstance_Serialize>("create_character", { packId }, options),
+	getHotkeys: (options?: InvokeOptions) => __TAURI_INVOKE<HotkeysView_Serialize>("get_hotkeys", undefined, options),
+	/**  Validates the whole set before touching the file, then re-registers and rebuilds the tray. */
+	setHotkeys: (bindings: { [key in string]: string }, options?: InvokeOptions) => __TAURI_INVOKE<HotkeysView_Serialize>("set_hotkeys", { bindings }, options),
 };
 
 /** Events */
@@ -146,6 +149,24 @@ export type HitRect = {
 	y: number | null,
 	w: number | null,
 	h: number | null,
+};
+
+export type HotkeyStatus = HotkeyStatus_Serialize | HotkeyStatus_Deserialize;
+
+export type HotkeyStatus_Deserialize = { kind: "registered" } | { kind: "conflict"; suggested_fallback?: string | null } | { kind: "invalid"; message: string };
+
+export type HotkeyStatus_Serialize = { kind: "registered" } | { kind: "conflict"; suggested_fallback: string | null } | { kind: "invalid"; message: string };
+
+export type HotkeysView = HotkeysView_Serialize | HotkeysView_Deserialize;
+
+export type HotkeysView_Deserialize = {
+	bindings: { [key in string]: string },
+	status: { [key in string]: HotkeyStatus_Deserialize },
+};
+
+export type HotkeysView_Serialize = {
+	bindings: { [key in string]: string },
+	status: { [key in string]: HotkeyStatus_Serialize },
 };
 
 export type ImportResult = {

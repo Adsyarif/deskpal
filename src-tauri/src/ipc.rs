@@ -517,6 +517,33 @@ pub async fn create_character(
     Ok(ch)
 }
 
+#[tauri::command]
+#[specta::specta]
+pub async fn get_hotkeys(app: AppHandle) -> IpcResult<crate::hotkeys::HotkeysView> {
+    Ok(app.state::<crate::hotkeys::HotkeyState>().view())
+}
+
+/// Validates the whole set before touching the file, then re-registers and rebuilds the tray.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_hotkeys(
+    app: AppHandle,
+    bindings: std::collections::BTreeMap<String, String>,
+) -> IpcResult<crate::hotkeys::HotkeysView> {
+    let bindings = crate::hotkeys::validate_bindings(&bindings)?;
+    let view = crate::hotkeys::save(&app, bindings).map_err(|e| internal_msg(&e))?;
+    app.state::<AppState>()
+        .bus
+        .publish(DomainEvent::SettingChanged {
+            key: "hotkeys".into(),
+        });
+    if let Err(e) = crate::tray::refresh_menu(&app) {
+        tracing::warn!(error = %e, "failed to rebuild tray menu");
+    }
+    crate::hotkeys::announce_conflicts(&app, &view);
+    Ok(view)
+}
+
 /// Overlay-relative rectangle in CSS (logical) pixels.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
 pub struct HitRect {
@@ -645,7 +672,7 @@ pub async fn export_tasks(
 }
 
 /// Writes `<path>.tmp` then renames over `path`; removes the tmp file on any failure.
-fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);

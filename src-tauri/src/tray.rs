@@ -8,74 +8,32 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
+use crate::hotkeys::HotkeyState;
 use crate::ipc::WindowKind;
 use crate::windows::{self, OVERLAY};
 use crate::AppState;
 
-pub fn create(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
-    let toggle = MenuItem::with_id(app, "toggle", "Hide characters", true, None::<&str>)?;
-    let mute = CheckMenuItem::with_id(
-        app,
-        "mute",
-        "Mute",
-        true,
-        settings.global_mute,
-        None::<&str>,
-    )?;
-    let pause = CheckMenuItem::with_id(
-        app,
-        "pause",
-        "Pause reminders",
-        true,
-        settings.reminders_paused,
-        None::<&str>,
-    )?;
-    let snooze = Submenu::with_items(
-        app,
-        "Snooze reminders",
-        true,
-        &[
-            &MenuItem::with_id(app, "snooze_30", "30 minutes", true, None::<&str>)?,
-            &MenuItem::with_id(app, "snooze_60", "1 hour", true, None::<&str>)?,
-            &MenuItem::with_id(app, "snooze_120", "2 hours", true, None::<&str>)?,
-            &MenuItem::with_id(app, "snooze_off", "Resume now", true, None::<&str>)?,
-        ],
-    )?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &toggle,
-            &mute,
-            &pause,
-            &snooze,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "board", "Open board", true, None::<&str>)?,
-            &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "quit", "Quit DeskPal", true, None::<&str>)?,
-        ],
-    )?;
-
+pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("DeskPal")
-        .menu(&menu)
+        .menu(&build_menu(app)?)
         .show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
     tray.on_menu_event(move |app, ev| {
         let res = match ev.id().as_ref() {
-            "toggle" => toggle_overlay(app, &toggle),
-            "mute" => flip_setting(app, "global_mute", &mute),
-            "pause" => flip_setting(app, "reminders_paused", &pause),
+            "toggle" => toggle_overlays(app),
+            "mute" => flip_setting(app, "global_mute"),
+            "pause" => flip_setting(app, "reminders_paused"),
             id @ ("snooze_30" | "snooze_60" | "snooze_120" | "snooze_off") => {
                 let mins = id
                     .strip_prefix("snooze_")
                     .and_then(|m| m.parse::<i64>().ok());
                 set_snooze(app, mins)
             }
-            "board" => windows::open(app, WindowKind::Board),
-            "settings" => windows::open(app, WindowKind::Settings),
+            "board" => open_board(app),
+            "settings" | "hotkey_conflict" => windows::open(app, WindowKind::Settings),
             "quit" => {
                 app.exit(0);
                 Ok(())
@@ -90,22 +48,108 @@ pub fn create(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Builds the menu from current state: stored settings, overlay visibility, hotkey conflicts.
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let settings = app
+        .state::<AppState>()
+        .db
+        .read(repo::get_settings)
+        .map(|m| Settings::from_map(&m))
+        .unwrap_or_default();
+    let visible = app
+        .get_webview_window(OVERLAY)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(true);
+    let toggle_text = if visible {
+        "Hide characters"
+    } else {
+        "Show characters"
+    };
+    let snooze = Submenu::with_items(
+        app,
+        "Snooze reminders",
+        true,
+        &[
+            &MenuItem::with_id(app, "snooze_30", "30 minutes", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_60", "1 hour", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_120", "2 hours", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_off", "Resume now", true, None::<&str>)?,
+        ],
+    )?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "toggle", toggle_text, true, None::<&str>)?,
+            &CheckMenuItem::with_id(
+                app,
+                "mute",
+                "Mute",
+                true,
+                settings.global_mute,
+                None::<&str>,
+            )?,
+            &CheckMenuItem::with_id(
+                app,
+                "pause",
+                "Pause reminders",
+                true,
+                settings.reminders_paused,
+                None::<&str>,
+            )?,
+            &snooze,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "board", "Open board", true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "quit", "Quit DeskPal", true, None::<&str>)?,
+        ],
+    )?;
+    let conflict = app
+        .try_state::<HotkeyState>()
+        .is_some_and(|s| s.has_conflict());
+    if conflict {
+        menu.prepend(&MenuItem::with_id(
+            app,
+            "hotkey_conflict",
+            "Hotkey conflict — open settings",
+            true,
+            None::<&str>,
+        )?)?;
+    }
+    Ok(menu)
+}
+
+/// Rebuilds the tray menu so labels, check marks and the conflict item match current state.
+pub fn refresh_menu(app: &AppHandle) -> tauri::Result<()> {
+    match app.tray_by_id("main") {
+        Some(tray) => tray.set_menu(Some(build_menu(app)?)),
+        None => Ok(()),
+    }
+}
+
 /// Boss key: hides/shows every character at once.
-fn toggle_overlay(app: &AppHandle, item: &MenuItem<tauri::Wry>) -> tauri::Result<()> {
+pub fn toggle_overlays(app: &AppHandle) -> tauri::Result<()> {
     let Some(win) = app.get_webview_window(OVERLAY) else {
         return Ok(());
     };
     if win.is_visible()? {
         win.hide()?;
-        item.set_text("Show characters")
     } else {
         win.show()?;
-        item.set_text("Hide characters")
     }
+    refresh_menu(app)
+}
+
+pub fn open_board(app: &AppHandle) -> tauri::Result<()> {
+    windows::open(app, WindowKind::Board)
+}
+
+pub fn snooze_30(app: &AppHandle) -> tauri::Result<()> {
+    set_snooze(app, Some(30))
 }
 
 /// Flips a boolean setting from its stored value (the UI may have changed it) and syncs the check mark.
-fn flip_setting(app: &AppHandle, key: &str, item: &CheckMenuItem<tauri::Wry>) -> tauri::Result<()> {
+fn flip_setting(app: &AppHandle, key: &str) -> tauri::Result<()> {
     let state = app.state::<AppState>();
     let res = state.db.write(|c| {
         let cur = repo::get_settings(c)?
@@ -116,11 +160,11 @@ fn flip_setting(app: &AppHandle, key: &str, item: &CheckMenuItem<tauri::Wry>) ->
         Ok(!cur)
     });
     match res {
-        Ok(v) => {
+        Ok(_) => {
             state
                 .bus
                 .publish(DomainEvent::SettingChanged { key: key.into() });
-            item.set_checked(v)
+            refresh_menu(app)
         }
         Err(e) => {
             tracing::error!(error = %e, key, "failed to toggle setting");
