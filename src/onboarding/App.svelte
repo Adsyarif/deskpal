@@ -3,12 +3,16 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { commands, events, type CharacterInstance, type PersonaSummary } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t } from "../shared/i18n";
+
+  const loc = createLocale();
 
   const ROLES = [
-    { id: "role_deadline", label: "Deadline Keeper — reminds you when tasks start, are due soon or overdue" },
-    { id: "role_wellness", label: "Wellness Buddy — drink, eat, rest and move breaks" },
-    { id: "role_admin", label: "Admin — daily planning prompt at 9:00" },
-  ];
+    { id: "role_deadline", label: "onboarding.role_deadline" },
+    { id: "role_wellness", label: "onboarding.role_wellness" },
+    { id: "role_admin", label: "onboarding.role_admin" },
+  ] as const;
 
   let step = $state(0);
   let error = $state("");
@@ -80,49 +84,49 @@
 </script>
 
 <main>
-  <p class="progress" aria-live="polite">Step {step + 1} of 4</p>
+  <p class="progress" aria-live="polite">{t(loc.current, "onboarding.progress", { n: step + 1 })}</p>
 
   {#if step === 0}
-    <h1>Meet your desk pal 👋</h1>
-    <p>Your pal lives at the bottom of the screen. <strong>Drag it</strong> somewhere you like — it remembers the spot.</p>
-    <p class="hint" class:ok={moved}>{moved ? "Nice, saved!" : "Waiting for you to drag the character…"}</p>
-    <button onclick={() => (step = 1)}>{moved ? "Next" : "Skip"}</button>
+    <h1>{t(loc.current, "onboarding.meet")}</h1>
+    <p>{@html t(loc.current, "onboarding.intro", { drag: `<strong>${t(loc.current, "onboarding.drag_it")}</strong>` })}</p>
+    <p class="hint" class:ok={moved}>{t(loc.current, moved ? "onboarding.moved" : "onboarding.waiting")}</p>
+    <button onclick={() => (step = 1)}>{t(loc.current, moved ? "onboarding.next" : "onboarding.skip")}</button>
   {:else if step === 1}
-    <h1>Personality & jobs</h1>
-    <label>Name <input bind:value={name} maxlength="40" /></label>
+    <h1>{t(loc.current, "onboarding.personality_jobs")}</h1>
+    <label>{t(loc.current, "onboarding.name")} <input bind:value={name} maxlength="40" /></label>
     <label>
-      Language
+      {t(loc.current, "onboarding.language")}
       <select bind:value={locale}>
         <option value="en">English</option>
         <option value="id">Bahasa Indonesia</option>
       </select>
     </label>
     <fieldset>
-      <legend>Personality</legend>
+      <legend>{t(loc.current, "onboarding.personality")}</legend>
       {#each personas as p (p.id)}
         <label class="opt"><input type="radio" name="persona" value={p.id} bind:group={personaId} /> <b>{p.name}</b> — {p.description}</label>
       {/each}
     </fieldset>
     <fieldset>
-      <legend>Roles</legend>
+      <legend>{t(loc.current, "onboarding.roles")}</legend>
       {#each ROLES as r (r.id)}
-        <label class="opt"><input type="checkbox" value={r.id} bind:group={roleIds} /> {r.label}</label>
+        <label class="opt"><input type="checkbox" value={r.id} bind:group={roleIds} /> {t(loc.current, r.label)}</label>
       {/each}
     </fieldset>
-    <button onclick={savePal} disabled={!pal}>Next</button>
+    <button onclick={savePal} disabled={!pal}>{t(loc.current, "onboarding.next")}</button>
   {:else if step === 2}
-    <h1>Your first task</h1>
-    <p>Add something you plan to do. With a deadline, your pal warns you 15 minutes before.</p>
+    <h1>{t(loc.current, "onboarding.first_task")}</h1>
+    <p>{t(loc.current, "onboarding.first_task_hint")}</p>
     <form onsubmit={addTask}>
-      <input placeholder="e.g. Send weekly report" bind:value={taskTitle} maxlength="200" required aria-label="Task title" />
-      <input type="datetime-local" bind:value={taskDeadline} aria-label="Deadline" />
-      <button type="submit">Add task</button>
+      <input placeholder={t(loc.current, "onboarding.task_placeholder")} bind:value={taskTitle} maxlength="200" required aria-label={t(loc.current, "onboarding.task_title")} />
+      <input type="datetime-local" bind:value={taskDeadline} aria-label={t(loc.current, "onboarding.deadline")} />
+      <button type="submit">{t(loc.current, "onboarding.add_task")}</button>
     </form>
-    <button class="link" onclick={() => (step = 3)}>Skip</button>
+    <button class="link" onclick={() => (step = 3)}>{t(loc.current, "onboarding.skip")}</button>
   {:else}
-    <h1>All set!</h1>
-    <p>DeskPal keeps running in the system tray. From there you can open the <b>board</b>, <b>mute</b>, <b>pause reminders</b>, or hide characters instantly.</p>
-    <button onclick={finish}>Start</button>
+    <h1>{t(loc.current, "onboarding.all_set")}</h1>
+    <p>{@html t(loc.current, "onboarding.outro", { board: `<b>${t(loc.current, "onboarding.outro_board")}</b>`, mute: `<b>${t(loc.current, "onboarding.outro_mute")}</b>`, pause: `<b>${t(loc.current, "onboarding.outro_pause")}</b>` })}</p>
+    <button onclick={finish}>{t(loc.current, "onboarding.start")}</button>
   {/if}
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}

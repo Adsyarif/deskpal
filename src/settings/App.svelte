@@ -98,25 +98,25 @@
 </script>
 
 <main>
-  <h1>DeskPal</h1>
+  <h1>{t(locale.current, "settings.title")}</h1>
   <p>
-    <button onclick={() => unwrap(commands.openWindow("board"))}>Open board</button>
-    <button onclick={() => unwrap(commands.openWindow("onboarding"))}>Character & onboarding</button>
+    <button onclick={() => unwrap(commands.openWindow("board"))}>{t(locale.current, "settings.open_board")}</button>
+    <button onclick={() => unwrap(commands.openWindow("onboarding"))}>{t(locale.current, "settings.onboarding")}</button>
   </p>
   <p class="tabs">
-    <button class:active={tab === "general"} aria-pressed={tab === "general"} onclick={() => (tab = "general")}>General</button>
-    <button class:active={tab === "builders"} aria-pressed={tab === "builders"} onclick={() => (tab = "builders")}>Roles & Personas</button>
-    <button class:active={tab === "packs"} aria-pressed={tab === "packs"} onclick={() => (tab = "packs")}>Packs</button>
-    <button class:active={tab === "hotkeys"} aria-pressed={tab === "hotkeys"} onclick={() => (tab = "hotkeys")}>Hotkeys</button>
-    <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>Backup</button>
+    <button class:active={tab === "general"} aria-pressed={tab === "general"} onclick={() => (tab = "general")}>{t(locale.current, "settings.tab.general")}</button>
+    <button class:active={tab === "builders"} aria-pressed={tab === "builders"} onclick={() => (tab = "builders")}>{t(locale.current, "settings.tab.builders")}</button>
+    <button class:active={tab === "packs"} aria-pressed={tab === "packs"} onclick={() => (tab = "packs")}>{t(locale.current, "settings.tab.packs")}</button>
+    <button class:active={tab === "hotkeys"} aria-pressed={tab === "hotkeys"} onclick={() => (tab = "hotkeys")}>{t(locale.current, "settings.tab.hotkeys")}</button>
+    <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>{t(locale.current, "settings.tab.backup")}</button>
   </p>
 
   {#if tab === "general"}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if lastEvent}<p class="muted">Last event: <code>{lastEvent}</code></p>{/if}
+  {#if lastEvent}<p class="muted">{t(locale.current, "settings.last_event")} <code>{lastEvent}</code></p>{/if}
 
   <section>
-    <h2>Settings</h2>
+    <h2>{t(locale.current, "settings.heading")}</h2>
     {#if settings}
       <label>
         {t(locale.current, "settings.language")}
@@ -127,36 +127,36 @@
       </label>
       <label>
         <input type="checkbox" checked={settings.global_mute} onchange={(e) => setSetting({ global_mute: e.currentTarget.checked })} />
-        Mute all
+        {t(locale.current, "settings.mute_all")}
       </label>
       {#if snoozedUntil}
         <p>
-          Snoozed until {snoozedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          <button onclick={() => setSetting({ clear_snooze: true })}>Resume</button>
+          {t(locale.current, "settings.snoozed_until", { time: snoozedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
+          <button onclick={() => setSetting({ clear_snooze: true })}>{t(locale.current, "settings.resume")}</button>
         </p>
       {/if}
       <label>
-        Master volume
+        {t(locale.current, "settings.master_volume")}
         <input type="range" min="0" max="1" step="0.05" value={settings.master_volume} onchange={(e) => setSetting({ master_volume: Number(e.currentTarget.value) })} />
       </label>
       <label>
-        Audio mode
+        {t(locale.current, "settings.audio_mode")}
         <select value={settings.audio_mode} onchange={(e) => setSetting({ audio_mode: e.currentTarget.value as "sequential" | "overlap" })}>
-          <option value="sequential">Sequential</option>
-          <option value="overlap">Overlap</option>
+          <option value="sequential">{t(locale.current, "settings.audio_sequential")}</option>
+          <option value="overlap">{t(locale.current, "settings.audio_overlap")}</option>
         </select>
       </label>
     {/if}
   </section>
 
   <section>
-    <h2>Wellbeing reminders</h2>
+    <h2>{t(locale.current, "settings.wellbeing")}</h2>
     <ul>
       {#each rules as rule (rule.id)}
         <li>
           <label>
             <input type="checkbox" checked={rule.enabled} onchange={() => toggleRule(rule)} />
-            {rule.kind} every {rule.interval_minutes} min ({rule.active_from}-{rule.active_to})
+            {t(locale.current, "settings.rule", { kind: rule.kind, minutes: rule.interval_minutes, from: rule.active_from, to: rule.active_to })}
           </label>
         </li>
       {/each}
@@ -164,19 +164,19 @@
   </section>
 
   <section>
-    <h2>Tasks</h2>
+    <h2>{t(locale.current, "settings.tasks")}</h2>
     <form onsubmit={addTask}>
-      <input placeholder="Task title" bind:value={title} aria-label="Task title" />
-      <input type="datetime-local" bind:value={deadline} aria-label="Deadline" />
-      <button type="submit">Add</button>
+      <input placeholder={t(locale.current, "settings.task_title")} bind:value={title} aria-label={t(locale.current, "settings.task_title")} />
+      <input type="datetime-local" bind:value={deadline} aria-label={t(locale.current, "settings.deadline")} />
+      <button type="submit">{t(locale.current, "settings.add")}</button>
     </form>
     <ul>
       {#each tasks as task (task.id)}
         <li class:done={task.status === "done"}>
           <span class="swatch" style:background={task.color}></span>
           {task.title}
-          {#if task.deadline}<small>due {new Date(task.deadline).toLocaleString()}</small>{/if}
-          {#if task.status === "open"}<button onclick={() => complete(task.id)}>Done</button>{/if}
+          {#if task.deadline}<small>{t(locale.current, "settings.due", { when: new Date(task.deadline).toLocaleString() })}</small>{/if}
+          {#if task.status === "open"}<button onclick={() => complete(task.id)}>{t(locale.current, "settings.done")}</button>{/if}
         </li>
       {/each}
     </ul>

@@ -2,12 +2,16 @@
   import { onMount } from "svelte";
   import { commands, type PersonaSummary, type RoleRule, type RoleView, type Trigger } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t as tr } from "../shared/i18n";
   import { linesToVariants, variantsToLines } from "./templates";
 
   // Mirrors LINE_KEYS in crates/deskpal-core/src/persona.rs.
   const LINE_KEYS = ["task_start", "task_due_soon", "task_overdue", "drink", "eat", "rest", "move", "daily_planning_prompt"];
   const LOCALES = ["en", "id"];
   const TRIGGER_TYPES: Trigger["type"][] = ["daily_at", "task_start", "task_due_soon", "task_overdue", "wellbeing_due"];
+
+  const loc = createLocale();
 
   let error = $state("");
   let roles = $state<RoleView[]>([]);
@@ -105,7 +109,7 @@
     personaDesc = p.description;
     personaId = duplicate ? null : p.id;
     personaCustom = duplicate ? true : p.is_custom;
-    personaName = duplicate ? `${p.name} copy` : p.name;
+    personaName = duplicate ? `${tr(loc.current, "builders.copy_suffix", { name: p.name })}` : p.name;
     personaOpen = true;
   }
   async function savePersona() {
@@ -135,78 +139,78 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <section>
-  <h2>Roles</h2>
+  <h2>{tr(loc.current, "builders.roles")}</h2>
   <ul>
     {#each roles as r (r.id)}
       <li>
         <button onclick={() => editRole(r)}>{r.name}</button>
-        {#if !r.is_custom}<small>built-in (read-only)</small>{/if}
+        {#if !r.is_custom}<small>{tr(loc.current, "builders.builtin_readonly")}</small>{/if}
       </li>
     {/each}
   </ul>
-  <button onclick={newRole}>New role</button>
+  <button onclick={newRole}>{tr(loc.current, "builders.new_role")}</button>
 
   {#if roleOpen}
     <fieldset disabled={!roleCustom}>
-      <label>Name <input bind:value={roleName} /></label>
-      <label>Description <input bind:value={roleDesc} /></label>
+      <label>{tr(loc.current, "builders.name")} <input bind:value={roleName} /></label>
+      <label>{tr(loc.current, "builders.description")} <input bind:value={roleDesc} /></label>
       {#each roleRules as rule, i (i)}
         <div class="row">
-          <select value={rule.trigger.type} onchange={(e) => setTriggerType(i, e.currentTarget.value as Trigger["type"])} aria-label="Trigger type">
+          <select value={rule.trigger.type} onchange={(e) => setTriggerType(i, e.currentTarget.value as Trigger["type"])} aria-label={tr(loc.current, "builders.trigger_type")}>
             {#each TRIGGER_TYPES as t (t)}<option value={t}>{t}</option>{/each}
           </select>
           {#if rule.trigger.type === "daily_at"}
-            <input type="time" bind:value={rule.trigger.time} aria-label="Time" />
+            <input type="time" bind:value={rule.trigger.time} aria-label={tr(loc.current, "builders.time")} />
           {:else if rule.trigger.type === "task_due_soon"}
-            <input type="number" min="1" bind:value={rule.trigger.minutes_before} aria-label="Minutes before" />
+            <input type="number" min="1" bind:value={rule.trigger.minutes_before} aria-label={tr(loc.current, "builders.minutes_before")} />
           {/if}
-          <button type="button" onclick={() => roleRules.splice(i, 1)}>Remove</button>
+          <button type="button" onclick={() => roleRules.splice(i, 1)}>{tr(loc.current, "builders.remove")}</button>
         </div>
       {/each}
-      <button type="button" onclick={() => roleRules.push({ trigger: { type: "task_start" } })}>Add rule</button>
+      <button type="button" onclick={() => roleRules.push({ trigger: { type: "task_start" } })}>{tr(loc.current, "builders.add_rule")}</button>
     </fieldset>
     {#if roleCustom}
       <p>
-        <button onclick={saveRole}>Save</button>
-        {#if roleId}<button onclick={deleteRole}>Delete</button>{/if}
+        <button onclick={saveRole}>{tr(loc.current, "builders.save")}</button>
+        {#if roleId}<button onclick={deleteRole}>{tr(loc.current, "builders.delete")}</button>{/if}
       </p>
     {/if}
   {/if}
 </section>
 
 <section>
-  <h2>Personas</h2>
+  <h2>{tr(loc.current, "builders.personas")}</h2>
   <ul>
     {#each personas as p (p.id)}
       <li>
         <button onclick={() => editPersona(p.id)}>{p.name}</button>
-        <button onclick={() => editPersona(p.id, true)}>Duplicate</button>
+        <button onclick={() => editPersona(p.id, true)}>{tr(loc.current, "builders.duplicate")}</button>
       </li>
     {/each}
   </ul>
-  <button onclick={newPersona}>New persona</button>
+  <button onclick={newPersona}>{tr(loc.current, "builders.new_persona")}</button>
 
   {#if personaOpen}
     <fieldset disabled={!personaCustom}>
-      <label>Name <input bind:value={personaName} /></label>
-      <label>Description <input bind:value={personaDesc} /></label>
+      <label>{tr(loc.current, "builders.name")} <input bind:value={personaName} /></label>
+      <label>{tr(loc.current, "builders.description")} <input bind:value={personaDesc} /></label>
       <div class="row">
         {#each LOCALES as l (l)}
           <button type="button" aria-pressed={locale === l} class:active={locale === l} onclick={() => (locale = l)}>{l}</button>
         {/each}
       </div>
-      <p class="muted">One variant per line. Placeholders: {"{task}"}, {"{minutes_left}"}.</p>
+      <p class="muted">{tr(loc.current, "builders.variants_hint")}</p>
       {#each LINE_KEYS as k (k)}
         <label>{k} <textarea rows="2" bind:value={texts[locale][k]}></textarea></label>
       {/each}
     </fieldset>
     {#if personaCustom}
       <p>
-        <button onclick={savePersona}>Save</button>
-        {#if personaId}<button onclick={deletePersona}>Delete</button>{/if}
+        <button onclick={savePersona}>{tr(loc.current, "builders.save")}</button>
+        {#if personaId}<button onclick={deletePersona}>{tr(loc.current, "builders.delete")}</button>{/if}
       </p>
     {:else}
-      <p class="muted">Built-in personas are read-only. Use Duplicate to customize.</p>
+      <p class="muted">{tr(loc.current, "builders.persona_readonly")}</p>
     {/if}
   {/if}
 </section>

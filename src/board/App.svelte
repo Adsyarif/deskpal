@@ -3,6 +3,10 @@
   import { save } from "@tauri-apps/plugin-dialog";
   import { commands, events, type Task, type TaskInput_Deserialize } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t as tr } from "../shared/i18n";
+
+  const loc = createLocale();
 
   const COLORS = ["#FFE680", "#FFB3C7", "#B8E0FF", "#C5F0B8", "#E3C8FF"];
   const CARD_W = 200;
@@ -137,8 +141,8 @@
     const ms = new Date(t.deadline).getTime() - now;
     const text = new Date(t.deadline).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
     if (t.status === "done") return { text, cls: "" };
-    if (ms <= 0) return { text: `Overdue · ${text}`, cls: "overdue" };
-    if (ms <= 15 * 60_000) return { text: `Due soon · ${text}`, cls: "soon" };
+    if (ms <= 0) return { text: tr(loc.current, "board.overdue", { when: text }), cls: "overdue" };
+    if (ms <= 15 * 60_000) return { text: tr(loc.current, "board.due_soon", { when: text }), cls: "soon" };
     return { text, cls: "" };
   }
 
@@ -157,22 +161,22 @@
 
 <header>
   <form onsubmit={add}>
-    <input placeholder="New sticky note…" bind:value={title} maxlength="200" required aria-label="Title" />
-    <input type="datetime-local" bind:value={deadline} aria-label="Deadline" />
-    <div class="swatches" role="radiogroup" aria-label="Color">
+    <input placeholder={tr(loc.current, "board.new_note")} bind:value={title} maxlength="200" required aria-label={tr(loc.current, "board.title")} />
+    <input type="datetime-local" bind:value={deadline} aria-label={tr(loc.current, "board.deadline")} />
+    <div class="swatches" role="radiogroup" aria-label={tr(loc.current, "board.color")}>
       {#each COLORS as c (c)}
         <button type="button" class="swatch" class:sel={c === color} style:background={c} aria-label={c} aria-checked={c === color} role="radio" onclick={() => (color = c)}></button>
       {/each}
     </div>
-    <button type="submit">Add</button>
+    <button type="submit">{tr(loc.current, "board.add")}</button>
   </form>
   <div class="tools">
-    <select bind:value={tagFilter} aria-label="Filter by tag">
-      <option value="">All tags</option>
+    <select bind:value={tagFilter} aria-label={tr(loc.current, "board.filter_tag")}>
+      <option value="">{tr(loc.current, "board.all_tags")}</option>
       {#each allTags as tag (tag)}<option value={tag}>{tag}</option>{/each}
     </select>
-    <button type="button" onclick={exportTasks}>Export</button>
-    <label><input type="checkbox" bind:checked={showDone} /> Show done</label>
+    <button type="button" onclick={exportTasks}>{tr(loc.current, "board.export")}</button>
+    <label><input type="checkbox" bind:checked={showDone} /> {tr(loc.current, "board.show_done")}</label>
   </div>
 </header>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -192,15 +196,15 @@
       onpointerup={() => endDrag(t)}
     >
       <h3>{t.title}</h3>
-      <textarea placeholder="Notes" value={t.body} maxlength="5000" onchange={(e) => saveBody(t, e.currentTarget.value)} aria-label="Notes"></textarea>
-      <input class="tags" placeholder="tags, comma, separated" value={t.tags.join(", ")} maxlength="400" onchange={(e) => saveTags(t, e.currentTarget.value)} aria-label="Tags" />
+      <textarea placeholder={tr(loc.current, "board.notes")} value={t.body} maxlength="5000" onchange={(e) => saveBody(t, e.currentTarget.value)} aria-label={tr(loc.current, "board.notes")}></textarea>
+      <input class="tags" placeholder={tr(loc.current, "board.tags_placeholder")} value={t.tags.join(", ")} maxlength="400" onchange={(e) => saveTags(t, e.currentTarget.value)} aria-label={tr(loc.current, "board.tags")} />
       <footer>
         {#if due}<span class={due.cls}>{due.text}</span>{:else}<span></span>{/if}
-        {#if t.status === "open"}<button onclick={() => complete(t)} aria-label="Mark done">✓</button>{/if}
+        {#if t.status === "open"}<button onclick={() => complete(t)} aria-label={tr(loc.current, "board.mark_done")}>✓</button>{/if}
       </footer>
     </article>
   {:else}
-    <p class="empty">No notes yet. Add one above.</p>
+    <p class="empty">{tr(loc.current, "board.empty")}</p>
   {/each}
 </main>
 
