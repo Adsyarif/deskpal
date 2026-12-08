@@ -145,6 +145,7 @@ export type ExportFormat = "csv" | "markdown";
 
 /**  Overlay-relative rectangle in CSS (logical) pixels. */
 export type HitRect = {
+	id: string,
 	x: number | null,
 	y: number | null,
 	w: number | null,

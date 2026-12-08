@@ -545,8 +545,9 @@ pub async fn set_hotkeys(
 }
 
 /// Overlay-relative rectangle in CSS (logical) pixels.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct HitRect {
+    pub id: String,
     pub x: f64,
     pub y: f64,
     pub w: f64,

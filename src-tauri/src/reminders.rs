@@ -1,12 +1,13 @@
 //! 1 s tick: runs one `Scheduler` per character and emits `CharacterEvent`s to the overlay.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{Local, Utc};
 use deskpal_core::models::{Locale, Settings};
 use deskpal_core::rules::{self, RoleSpec};
 use deskpal_core::scheduler::{self, Context, Scheduler, IDLE_THRESHOLD_SECONDS};
+use deskpal_core::social::{SocialPal, SocialState};
 use deskpal_storage::repo;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
@@ -18,6 +19,9 @@ pub async fn run(app: AppHandle) {
     let mut schedulers: HashMap<String, Scheduler> = HashMap::new();
     let mut seq = 0usize;
     let mut was_idle = false;
+    let mut social = SocialState::default();
+    // line_b of a social interaction, due 3 s after line_a.
+    let mut pending: Option<(Instant, CharacterEvent)> = None;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         tick.tick().await;
@@ -107,6 +111,54 @@ pub async fn run(app: AppHandle) {
             };
             tracing::info!(character = %ch.display_name, line = %r.line, %text, "speak");
             emit(&app, Some(ch.id.clone()), anim, text, r.priority);
+            social.preempt(&ch.id, now);
+            if pending
+                .as_ref()
+                .is_some_and(|(_, ev)| ev.character_id.as_deref() == Some(ch.id.as_str()))
+            {
+                pending = None;
+            }
+        }
+
+        if pending
+            .as_ref()
+            .is_some_and(|(at, _)| Instant::now() >= *at)
+        {
+            if let Some((_, ev)) = pending.take() {
+                if let Err(e) = ev.emit(&app) {
+                    tracing::warn!(error = %e, "failed to emit character event");
+                }
+            }
+        }
+        let pals: Vec<SocialPal> = {
+            let rects = state.hit_regions.lock().unwrap_or_else(|e| e.into_inner());
+            rects
+                .iter()
+                .filter_map(|r| {
+                    let ch = chars.iter().find(|c| c.is_visible && c.id == r.id)?;
+                    Some(SocialPal {
+                        id: r.id.clone(),
+                        monitor_id: ch.monitor_id.clone(),
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                    })
+                })
+                .collect()
+        };
+        if let Some(it) = social.evaluate(&pals, !idle, now) {
+            tracing::info!(a = %it.a, b = %it.b, "social chat");
+            emit(&app, Some(it.a), "talk", it.line_a, 0);
+            pending = Some((
+                Instant::now() + Duration::from_secs(3),
+                CharacterEvent {
+                    character_id: Some(it.b),
+                    state: "talk".into(),
+                    text: it.line_b,
+                    priority: 0,
+                },
+            ));
         }
     }
 }

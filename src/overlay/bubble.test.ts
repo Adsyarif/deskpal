@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPosition, placeBubble } from "./bubble";
+import { clampPosition, placeBubble, shouldShow } from "./bubble";
 
 const screen = { w: 1000, h: 800 };
 
@@ -17,5 +17,13 @@ describe("placeBubble", () => {
 describe("clampPosition", () => {
   it("keeps the character fully on screen", () => {
     expect(clampPosition(-5, 9999, { w: 128, h: 128 }, screen)).toEqual({ x: 0, y: 672 });
+  });
+});
+
+describe("shouldShow", () => {
+  it("low_priority_social_does_not_replace_alert", () => {
+    expect(shouldShow(2, 5000, 0, 1000)).toBe(false);
+    expect(shouldShow(2, 5000, 0, 6000)).toBe(true);
+    expect(shouldShow(2, 5000, 3, 1000)).toBe(true);
   });
 });

@@ -34,3 +34,8 @@ export function clampPosition(
     y: Math.max(0, Math.min(y, screen.h - size.h)),
   };
 }
+
+/** A visible bubble is only replaced early by an event of equal or higher priority. */
+export function shouldShow(visiblePriority: number | null, visibleUntil: number, incoming: number, now: number): boolean {
+  return visiblePriority === null || now >= visibleUntil || incoming >= visiblePriority;
+}
