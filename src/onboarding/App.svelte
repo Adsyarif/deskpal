@@ -52,7 +52,7 @@
 
   async function savePal() {
     if (!pal) return;
-    const ok = await run(commands.updateCharacter(pal.id, { pack_id: pal.pack_id, display_name: name, persona_id: personaId, role_ids: roleIds }));
+    const ok = await run(commands.updateCharacter(pal.id, { pack_id: pal.pack_id, display_name: name, persona_id: personaId, volume: pal.volume, role_ids: roleIds }));
     const set = await run(commands.setSettings({ locale }));
     if (ok !== undefined && set) step = 2;
   }

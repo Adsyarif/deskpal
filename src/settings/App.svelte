@@ -135,6 +135,13 @@
         Master volume
         <input type="range" min="0" max="1" step="0.05" value={settings.master_volume} onchange={(e) => setSetting({ master_volume: Number(e.currentTarget.value) })} />
       </label>
+      <label>
+        Audio mode
+        <select value={settings.audio_mode} onchange={(e) => setSetting({ audio_mode: e.currentTarget.value as "sequential" | "overlap" })}>
+          <option value="sequential">Sequential</option>
+          <option value="overlap">Overlap</option>
+        </select>
+      </label>
     {/if}
   </section>
 

@@ -26,6 +26,11 @@ export const commands = {
 	deletePersona: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_persona", { id }, options),
 	/**  Unknown persona/role ids are rejected by foreign keys (`constraint`). */
 	updateCharacter: (id: string, update: CharacterUpdate, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_character", { id, update }, options),
+	/**
+	 *  Plays the character's `alert` sound (or chime) at its effective volume.
+	 *  False when nothing will be heard: no device, muted/zero volume, or no sound for the pack.
+	 */
+	playTestSound: (characterId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("play_test_sound", { characterId }, options),
 	/**  The overlay reports where characters are; elsewhere clicks pass through. */
 	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
 	/**  Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom. */
@@ -53,6 +58,8 @@ export const events = {
 };
 
 /* Types */
+export type AudioMode = "sequential" | "overlap";
+
 export type BackupHistoryRow = BackupHistoryRow_Serialize | BackupHistoryRow_Deserialize;
 
 export type BackupHistoryRow_Deserialize = {
@@ -133,6 +140,7 @@ export type CharacterUpdate = {
 	pack_id: string,
 	display_name: string,
 	persona_id: string,
+	volume: number | null,
 	role_ids: string[],
 };
 
@@ -274,6 +282,7 @@ export type SettingsPatch_Deserialize = {
 	locale?: Locale | null,
 	global_mute?: boolean | null,
 	master_volume?: number | null,
+	audio_mode?: AudioMode | null,
 	reminders_paused?: boolean | null,
 	onboarding_done?: boolean | null,
 	snooze_until?: string | null,
@@ -286,6 +295,7 @@ export type SettingsPatch_Serialize = {
 	locale: Locale | null,
 	global_mute: boolean | null,
 	master_volume: number | null,
+	audio_mode: AudioMode | null,
 	reminders_paused: boolean | null,
 	onboarding_done: boolean | null,
 	snooze_until: string | null,
@@ -298,6 +308,7 @@ export type Settings_Deserialize = {
 	locale: Locale,
 	global_mute: boolean,
 	master_volume: number | null,
+	audio_mode: AudioMode,
 	reminders_paused: boolean,
 	onboarding_done: boolean,
 	/**  RFC 3339 UTC; reminders stay quiet until then. */
@@ -309,6 +320,7 @@ export type Settings_Serialize = {
 	locale: Locale,
 	global_mute: boolean,
 	master_volume: number | null,
+	audio_mode: AudioMode,
 	reminders_paused: boolean,
 	onboarding_done: boolean,
 	/**  RFC 3339 UTC; reminders stay quiet until then. */

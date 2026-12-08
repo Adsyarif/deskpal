@@ -128,12 +128,21 @@ pub enum Locale {
     Id,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioMode {
+    #[default]
+    Sequential,
+    Overlap,
+}
+
 /// Typed view of the `settings` key-value table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Settings {
     pub locale: Locale,
     pub global_mute: bool,
     pub master_volume: f64,
+    pub audio_mode: AudioMode,
     pub reminders_paused: bool,
     pub onboarding_done: bool,
     /// RFC 3339 UTC; reminders stay quiet until then.
@@ -146,6 +155,7 @@ impl Default for Settings {
             locale: Locale::En,
             global_mute: false,
             master_volume: 0.8,
+            audio_mode: AudioMode::Sequential,
             reminders_paused: false,
             onboarding_done: false,
             snooze_until: None,
@@ -187,6 +197,8 @@ pub struct SettingsPatch {
     pub global_mute: Option<bool>,
     #[serde(default)]
     pub master_volume: Option<f64>,
+    #[serde(default)]
+    pub audio_mode: Option<AudioMode>,
     #[serde(default)]
     pub reminders_paused: Option<bool>,
     #[serde(default)]

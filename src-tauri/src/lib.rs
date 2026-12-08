@@ -1,5 +1,6 @@
 //! DeskPal app shell: wires storage, the event bus and IPC into Tauri.
 
+mod audio;
 mod hotkeys;
 mod idle;
 mod ipc;
@@ -45,6 +46,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::save_persona,
             ipc::delete_persona,
             ipc::update_character,
+            ipc::play_test_sound,
             ipc::set_hit_regions,
             ipc::snap_position,
             ipc::open_window,
@@ -132,6 +134,7 @@ pub fn run() {
                 hit_regions: Mutex::new(Vec::new()),
                 packs_dir,
             });
+            app.manage(audio::AudioPlayer::spawn(audio::open_rodio));
             let handle = app.handle();
             hotkeys::init(handle);
             tray::create(handle)?;
