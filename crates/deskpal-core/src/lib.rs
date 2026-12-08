@@ -7,6 +7,7 @@ pub mod models;
 pub mod persona;
 pub mod rules;
 pub mod scheduler;
+pub mod snap;
 pub mod validation;
 
 pub use events::{DomainEvent, EventBus};

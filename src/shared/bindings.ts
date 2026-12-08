@@ -28,6 +28,8 @@ export const commands = {
 	updateCharacter: (id: string, update: CharacterUpdate, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_character", { id, update }, options),
 	/**  The overlay reports where characters are; elsewhere clicks pass through. */
 	setHitRegions: (rects: HitRect[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_hit_regions", { rects }, options),
+	/**  Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom. */
+	snapPosition: (rect: Rect, options?: InvokeOptions) => __TAURI_INVOKE<SnapPoint | null>("snap_position", { rect }, options),
 	openWindow: (kind: WindowKind, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_window", { kind }, options),
 	exportTasks: (path: string, format: ExportFormat, tag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("export_tasks", { path, format, tag }, options),
 };
@@ -168,6 +170,13 @@ export type PositionUpdate_Serialize = {
 	monitor_id: string | null,
 };
 
+export type Rect = {
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+};
+
 export type RoleInput = {
 	name: string,
 	description: string,
@@ -237,6 +246,11 @@ export type Settings_Serialize = {
 	onboarding_done: boolean,
 	/**  RFC 3339 UTC; reminders stay quiet until then. */
 	snooze_until: string | null,
+};
+
+export type SnapPoint = {
+	x: number | null,
+	y: number | null,
 };
 
 export type Task = Task_Serialize | Task_Deserialize;

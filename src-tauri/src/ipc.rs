@@ -8,11 +8,12 @@ use deskpal_core::models::{
 };
 use deskpal_core::persona::{self, PersonaTemplates};
 use deskpal_core::rules::{self, RoleRule};
+use deskpal_core::snap::{self, Rect};
 use deskpal_core::{validation, DomainEvent, ValidationError};
 use deskpal_storage::{repo, StorageError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
 
@@ -399,6 +400,52 @@ pub struct HitRect {
 pub async fn set_hit_regions(state: State<'_, AppState>, rects: Vec<HitRect>) -> IpcResult<()> {
     *state.hit_regions.lock().unwrap_or_else(|e| e.into_inner()) = rects;
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+pub struct SnapPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+fn internal_msg(message: &str) -> IpcError {
+    IpcError {
+        code: "internal".into(),
+        message: message.into(),
+        field: None,
+    }
+}
+
+/// Snaps a dropped character box (overlay logical px) onto a window top or the screen bottom.
+#[tauri::command]
+#[specta::specta]
+pub async fn snap_position(app: AppHandle, rect: Rect) -> IpcResult<Option<SnapPoint>> {
+    let win = app
+        .get_webview_window(crate::windows::OVERLAY)
+        .ok_or_else(|| internal_msg("overlay window missing"))?;
+    let (Ok(origin), Ok(size), Ok(scale)) =
+        (win.outer_position(), win.inner_size(), win.scale_factor())
+    else {
+        return Err(internal_msg("overlay geometry unavailable"));
+    };
+    let exclude = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    // Same physical -> overlay logical convention as the hit-test thread.
+    let windows: Vec<Rect> = crate::winlist::visible_windows(exclude)
+        .into_iter()
+        .map(|w| Rect {
+            x: (w.x - origin.x as f64) / scale,
+            y: (w.y - origin.y as f64) / scale,
+            w: w.w / scale,
+            h: w.h / scale,
+        })
+        .collect();
+    let screen = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: size.width as f64 / scale,
+        h: size.height as f64 / scale,
+    };
+    Ok(snap::snap(rect, &windows, screen).map(|(x, y)| SnapPoint { x, y }))
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Type)]

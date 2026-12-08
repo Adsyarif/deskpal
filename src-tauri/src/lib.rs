@@ -5,6 +5,7 @@ mod ipc;
 mod reminders;
 mod tray;
 mod windows;
+mod winlist;
 
 use std::sync::Mutex;
 
@@ -42,6 +43,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::delete_persona,
             ipc::update_character,
             ipc::set_hit_regions,
+            ipc::snap_position,
             ipc::open_window,
             ipc::export_tasks,
         ])

@@ -69,6 +69,27 @@ async function createPal(data: CharacterInstance, index: number): Promise<Pal> {
   return pal;
 }
 
+async function snapAndSave(p: Pal, skipSnap: boolean) {
+  if (!skipSnap) {
+    try {
+      const size = { w: p.renderer.width, h: p.renderer.height };
+      const hit = await commands.snapPosition({ x: p.x, y: p.y, w: size.w, h: size.h });
+      if (hit) {
+        Object.assign(p, clampPosition(hit.x ?? p.x, hit.y ?? p.y, size, screenSize()));
+        p.el.style.transition = "transform 120ms";
+        place(p);
+        setTimeout(() => (p.el.style.transition = ""), 140);
+        reportHitRegions();
+      }
+    } catch (err) {
+      console.error(describeError(err)); // character stays where it was dropped
+    }
+  }
+  commands
+    .updateCharacterPosition({ id: p.data.id, pos_x: p.x, pos_y: p.y, monitor_id: p.data.monitor_id })
+    .catch((err) => console.error(describeError(err)));
+}
+
 function attachDrag(p: Pal) {
   let offX = 0, offY = 0, moved = false;
   p.el.addEventListener("pointerdown", (e) => {
@@ -94,11 +115,7 @@ function attachDrag(p: Pal) {
     p.el.classList.remove("dragging");
     p.sm.endDrag(performance.now());
     reportHitRegions();
-    if (moved) {
-      commands
-        .updateCharacterPosition({ id: p.data.id, pos_x: p.x, pos_y: p.y, monitor_id: p.data.monitor_id })
-        .catch((err) => console.error(describeError(err)));
-    }
+    if (moved) void snapAndSave(p, e.altKey);
   };
   p.el.addEventListener("pointerup", end);
   p.el.addEventListener("pointercancel", end);
