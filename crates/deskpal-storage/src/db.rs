@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use crate::{migrations, Result};
 /// write is in progress; the writer mutex serializes all writes.
 // shortcut: single reader connection, upgrade to a small pool if board/overlay reads start contending.
 pub struct Db {
+    path: PathBuf,
     writer: Mutex<Connection>,
     reader: Mutex<Connection>,
 }
@@ -37,9 +38,14 @@ impl Db {
         migrations::run(&mut writer)?;
         let reader = open_connection(path)?;
         Ok(Self {
+            path: path.to_path_buf(),
             writer: Mutex::new(writer),
             reader: Mutex::new(reader),
         })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {

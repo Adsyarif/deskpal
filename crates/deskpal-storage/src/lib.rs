@@ -1,6 +1,7 @@
 //! SQLite storage for DeskPal: WAL connections, ordered migrations with a
 //! downgrade guard, and typed repositories.
 
+pub mod backup;
 pub mod db;
 pub mod migrations;
 pub mod repo;
@@ -21,6 +22,10 @@ pub enum StorageError {
     SchemaMismatch { supported: u32, found: u32 },
     #[error("{0} not found")]
     NotFound(String),
+    #[error("backup failed: {0}")]
+    Backup(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, StorageError>;
