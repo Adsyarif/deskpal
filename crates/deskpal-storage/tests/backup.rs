@@ -4,6 +4,7 @@ use std::path::Path;
 
 use deskpal_core::models::TaskInput;
 use deskpal_storage::backup::{export, sha256_file, BackupManifest};
+use deskpal_storage::migrations::SUPPORTED_VERSION;
 use deskpal_storage::{repo, Db};
 use tempfile::TempDir;
 
@@ -50,7 +51,7 @@ fn export_writes_zip_with_manifest() {
     let out = tempfile::tempdir().unwrap();
     let (names, manifest) = extract(&dest, out.path());
     assert_eq!(names, ["backup_manifest.json", "deskpal.db"]);
-    assert_eq!(manifest.schema_version, 3);
+    assert_eq!(manifest.schema_version, SUPPORTED_VERSION);
     assert_eq!(manifest.format, 1);
     assert_eq!(manifest.app_version, "9.9.9");
     assert_eq!(manifest.db_sha256, m.db_sha256);
@@ -275,7 +276,7 @@ fn import_rejects_newer_schema() {
     std::fs::write(&copy, bytes).unwrap();
     rusqlite::Connection::open(&copy)
         .unwrap()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", SUPPORTED_VERSION + 1)
         .unwrap();
     let newer = std::fs::read(&copy).unwrap();
     let sha = sha_bytes(dir.path(), &newer);
@@ -284,13 +285,16 @@ fn import_rejects_newer_schema() {
         &z,
         &[
             ("deskpal.db", newer),
-            ("backup_manifest.json", manifest_json(&sha, 4)),
+            (
+                "backup_manifest.json",
+                manifest_json(&sha, SUPPORTED_VERSION + 1),
+            ),
         ],
     );
     let err = import(&db, &z).unwrap_err();
     assert!(err.to_string().to_lowercase().contains("schema"), "{err}");
     assert_eq!(task_count(&db), 1);
-    assert_eq!(live_version(&db), 3);
+    assert_eq!(live_version(&db), SUPPORTED_VERSION);
 }
 
 #[test]
@@ -350,7 +354,7 @@ fn import_rejects_unmigratable_backup() {
     let err = import(&db, &z).unwrap_err();
     assert!(err.to_string().contains("migrated"), "{err}");
     assert_eq!(task_count(&db), 1);
-    assert_eq!(live_version(&db), 3);
+    assert_eq!(live_version(&db), SUPPORTED_VERSION);
     assert_eq!(last_history(&db, "import").as_deref(), Some("failed"));
 }
 

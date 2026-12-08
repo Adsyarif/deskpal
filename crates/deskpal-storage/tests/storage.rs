@@ -32,8 +32,8 @@ fn task(title: &str) -> TaskInput {
 #[test]
 fn fresh_db_is_at_supported_version_with_seed() {
     let (_d, db) = fresh();
-    assert_eq!(SUPPORTED_VERSION, 3);
-    assert_eq!(db.read(user_version).unwrap(), 3);
+    assert_eq!(SUPPORTED_VERSION, 4);
+    assert_eq!(db.read(user_version).unwrap(), 4);
     assert_eq!(count(&db, "roles"), 3);
     assert_eq!(count(&db, "personas"), 3);
     assert_eq!(count(&db, "wellbeing_rules"), 4);
@@ -64,7 +64,7 @@ fn reopening_is_idempotent() {
     let path = dir.path().join("deskpal.db");
     drop(Db::open(&path).unwrap());
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(user_version).unwrap(), 3);
+    assert_eq!(db.read(user_version).unwrap(), 4);
     assert_eq!(count(&db, "personas"), 3);
     assert_eq!(count(&db, "settings"), 5);
 }
@@ -83,7 +83,7 @@ fn upgrade_from_v1_preserves_data() {
         .unwrap();
     }
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.read(user_version).unwrap(), 3);
+    assert_eq!(db.read(user_version).unwrap(), 4);
     assert_eq!(
         db.read(|c| repo::get_task(c, "old-task")).unwrap().title,
         "from v1"
@@ -98,13 +98,12 @@ fn newer_schema_is_refused_without_changes() {
     let path = dir.path().join("deskpal.db");
     {
         let conn = open_connection(&path).unwrap();
-        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.pragma_update(None, "user_version", SUPPORTED_VERSION + 1)
+            .unwrap();
     }
     match Db::open(&path) {
-        Err(StorageError::SchemaMismatch {
-            supported: 3,
-            found: 4,
-        }) => {}
+        Err(StorageError::SchemaMismatch { supported, found })
+            if supported == SUPPORTED_VERSION && found == SUPPORTED_VERSION + 1 => {}
         Err(e) => panic!("unexpected error: {e}"),
         Ok(_) => panic!("expected schema mismatch"),
     }
@@ -256,6 +255,7 @@ fn update_character_replaces_persona_and_roles() {
         repo::update_character(
             c,
             &ch.id,
+            "pal_classic",
             "Mochi",
             "persona_calm",
             &["role_deadline".into(), "role_wellness".into()],
@@ -269,7 +269,7 @@ fn update_character_replaces_persona_and_roles() {
     );
     assert_eq!(got.role_ids, vec!["role_deadline", "role_wellness"]);
     let err = db
-        .write(|c| repo::update_character(c, "missing", "x", "persona_calm", &[]))
+        .write(|c| repo::update_character(c, "missing", "pal_classic", "x", "persona_calm", &[]))
         .unwrap_err();
     assert!(matches!(err, StorageError::NotFound(_)));
 }
@@ -325,4 +325,32 @@ fn delete_custom_persona_in_use_fails() {
         .write(|c| repo::update_custom_persona(c, "persona_calm", "x", "y", &tpl))
         .unwrap_err();
     assert!(matches!(err, StorageError::NotFound(_)), "{err}");
+}
+
+#[test]
+fn delete_pack_in_use_fails() {
+    let (_d, db) = fresh();
+    let pack = repo::PackRow {
+        id: "my_pal".into(),
+        name: "My Pal".into(),
+        renderer: "sprite".into(),
+        version: 2,
+        has_voice: false,
+        installed_at: "2026-12-08T00:00:00.000Z".into(),
+    };
+    db.write(|c| repo::insert_pack(c, &pack)).unwrap();
+    assert_eq!(db.read(repo::list_packs).unwrap(), vec![pack]);
+    let p = db.read(repo::list_personas).unwrap().remove(0);
+    db.write(|c| repo::create_character(c, "my_pal", "Pal", &p.id, &[]))
+        .unwrap();
+    assert!(matches!(
+        db.write(|c| repo::delete_pack(c, "my_pal")),
+        Err(StorageError::Constraint(_))
+    ));
+    db.write(|c| {
+        c.execute("DELETE FROM character_instances", [])?;
+        repo::delete_pack(c, "my_pal")
+    })
+    .unwrap();
+    assert!(db.read(repo::list_packs).unwrap().is_empty());
 }

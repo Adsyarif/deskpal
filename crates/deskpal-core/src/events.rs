@@ -19,6 +19,7 @@ pub enum DomainEvent {
     SettingChanged { key: String },
     RoleChanged { id: String },
     PersonaChanged { id: String },
+    PackChanged { id: String },
 }
 
 #[derive(Clone)]

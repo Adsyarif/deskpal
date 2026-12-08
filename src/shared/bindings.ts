@@ -35,6 +35,15 @@ export const commands = {
 	exportBackup: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("export_backup", { path }, options),
 	importBackup: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("import_backup", { path }, options),
 	listBackupHistory: (options?: InvokeOptions) => __TAURI_INVOKE<BackupHistoryRow_Serialize[]>("list_backup_history", undefined, options),
+	listPacks: (options?: InvokeOptions) => __TAURI_INVOKE<PackInfo[]>("list_packs", undefined, options),
+	importPack: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportResult>("import_pack", { path }, options),
+	/**  Fails with `constraint` while any character uses the pack. */
+	deletePack: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_pack", { id }, options),
+	/**  Adds a character with default name, persona and no roles. */
+	createCharacter: (packId: string, options?: InvokeOptions) => __TAURI_INVOKE<CharacterInstance_Serialize>("create_character", { packId }, options),
+	getHotkeys: (options?: InvokeOptions) => __TAURI_INVOKE<HotkeysView_Serialize>("get_hotkeys", undefined, options),
+	/**  Validates the whole set before touching the file, then re-registers and rebuilds the tray. */
+	setHotkeys: (bindings: { [key in string]: string }, options?: InvokeOptions) => __TAURI_INVOKE<HotkeysView_Serialize>("set_hotkeys", { bindings }, options),
 };
 
 /** Events */
@@ -121,12 +130,13 @@ export type CharacterInstance_Serialize = {
 };
 
 export type CharacterUpdate = {
+	pack_id: string,
 	display_name: string,
 	persona_id: string,
 	role_ids: string[],
 };
 
-export type DomainEvent = { type: "task_created"; id: string } | { type: "task_updated"; id: string } | { type: "task_completed"; id: string } | { type: "character_moved"; id: string } | { type: "character_updated"; id: string } | { type: "wellbeing_rule_changed"; id: string } | { type: "setting_changed"; key: string } | { type: "role_changed"; id: string } | { type: "persona_changed"; id: string };
+export type DomainEvent = { type: "task_created"; id: string } | { type: "task_updated"; id: string } | { type: "task_completed"; id: string } | { type: "character_moved"; id: string } | { type: "character_updated"; id: string } | { type: "wellbeing_rule_changed"; id: string } | { type: "setting_changed"; key: string } | { type: "role_changed"; id: string } | { type: "persona_changed"; id: string } | { type: "pack_changed"; id: string };
 
 /**  Frontend-facing wrapper around internal bus events (event name: `domain-event-msg`). */
 export type DomainEventMsg = DomainEvent;
@@ -135,10 +145,34 @@ export type ExportFormat = "csv" | "markdown";
 
 /**  Overlay-relative rectangle in CSS (logical) pixels. */
 export type HitRect = {
+	id: string,
 	x: number | null,
 	y: number | null,
 	w: number | null,
 	h: number | null,
+};
+
+export type HotkeyStatus = HotkeyStatus_Serialize | HotkeyStatus_Deserialize;
+
+export type HotkeyStatus_Deserialize = { kind: "registered" } | { kind: "conflict"; suggested_fallback?: string | null } | { kind: "invalid"; message: string };
+
+export type HotkeyStatus_Serialize = { kind: "registered" } | { kind: "conflict"; suggested_fallback: string | null } | { kind: "invalid"; message: string };
+
+export type HotkeysView = HotkeysView_Serialize | HotkeysView_Deserialize;
+
+export type HotkeysView_Deserialize = {
+	bindings: { [key in string]: string },
+	status: { [key in string]: HotkeyStatus_Deserialize },
+};
+
+export type HotkeysView_Serialize = {
+	bindings: { [key in string]: string },
+	status: { [key in string]: HotkeyStatus_Serialize },
+};
+
+export type ImportResult = {
+	pack: PackInfo,
+	warnings: string[],
 };
 
 export type IpcError = IpcError_Serialize | IpcError_Deserialize;
@@ -158,6 +192,13 @@ export type IpcError_Serialize = {
 };
 
 export type Locale = "en" | "id";
+
+export type PackInfo = {
+	id: string,
+	name: string,
+	builtin: boolean,
+	has_voice: boolean,
+};
 
 export type PersonaInput = {
 	name: string,

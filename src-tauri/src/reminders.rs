@@ -1,12 +1,13 @@
 //! 1 s tick: runs one `Scheduler` per character and emits `CharacterEvent`s to the overlay.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{Local, Utc};
 use deskpal_core::models::{Locale, Settings};
 use deskpal_core::rules::{self, RoleSpec};
 use deskpal_core::scheduler::{self, Context, Scheduler, IDLE_THRESHOLD_SECONDS};
+use deskpal_core::social::{SocialPal, SocialState};
 use deskpal_storage::repo;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
@@ -18,6 +19,9 @@ pub async fn run(app: AppHandle) {
     let mut schedulers: HashMap<String, Scheduler> = HashMap::new();
     let mut seq = 0usize;
     let mut was_idle = false;
+    let mut social = social_state();
+    // line_b of a social interaction, due 3 s after line_a, with partner `a`'s id.
+    let mut pending: Option<(Instant, String, CharacterEvent)> = None;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         tick.tick().await;
@@ -25,6 +29,9 @@ pub async fn run(app: AppHandle) {
         let idle = idle_seconds >= IDLE_THRESHOLD_SECONDS;
         if idle != was_idle {
             was_idle = idle;
+            if idle {
+                pending = None;
+            }
             emit(
                 &app,
                 None,
@@ -63,6 +70,11 @@ pub async fn run(app: AppHandle) {
             .as_deref()
             .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
             .map(|d| d.with_timezone(&Utc));
+        let snoozed = snooze_until.is_some_and(|t| t > now);
+        let social_ok = !idle && !settings.reminders_paused && !snoozed;
+        if !social_ok {
+            pending = None;
+        }
         let local = Local::now();
         let specs: HashMap<&str, RoleSpec> = roles
             .iter()
@@ -107,8 +119,69 @@ pub async fn run(app: AppHandle) {
             };
             tracing::info!(character = %ch.display_name, line = %r.line, %text, "speak");
             emit(&app, Some(ch.id.clone()), anim, text, r.priority);
+            social.preempt(&ch.id, now);
+            if pending.as_ref().is_some_and(|(_, a, ev)| {
+                *a == ch.id || ev.character_id.as_deref() == Some(ch.id.as_str())
+            }) {
+                pending = None;
+            }
+        }
+
+        if social_ok
+            && pending
+                .as_ref()
+                .is_some_and(|(at, _, _)| Instant::now() >= *at)
+        {
+            if let Some((_, _, ev)) = pending.take() {
+                if let Err(e) = ev.emit(&app) {
+                    tracing::warn!(error = %e, "failed to emit character event");
+                }
+            }
+        }
+        let pals: Vec<SocialPal> = {
+            let rects = state.hit_regions.lock().unwrap_or_else(|e| e.into_inner());
+            rects
+                .iter()
+                .filter_map(|r| {
+                    let ch = chars.iter().find(|c| c.is_visible && c.id == r.id)?;
+                    Some(SocialPal {
+                        id: r.id.clone(),
+                        monitor_id: ch.monitor_id.clone(),
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                    })
+                })
+                .collect()
+        };
+        if let Some(it) = social.evaluate(&pals, social_ok, now) {
+            tracing::info!(a = %it.a, b = %it.b, "social chat");
+            emit(&app, Some(it.a.clone()), "talk", it.line_a, 0);
+            pending = Some((
+                Instant::now() + Duration::from_secs(3),
+                it.a,
+                CharacterEvent {
+                    character_id: Some(it.b),
+                    state: "talk".into(),
+                    text: it.line_b,
+                    priority: 0,
+                },
+            ));
         }
     }
+}
+
+// shortcut: debug-only env override for QA, drop once a settings knob exists
+fn social_state() -> SocialState {
+    #[cfg(debug_assertions)]
+    if let Some(secs) = std::env::var("DESKPAL_SOCIAL_COOLDOWN_SECS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+    {
+        return SocialState::with_cooldown(chrono::Duration::seconds(secs));
+    }
+    SocialState::default()
 }
 
 fn emit(app: &AppHandle, character_id: Option<String>, state: &str, text: String, priority: u8) {

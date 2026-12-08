@@ -41,6 +41,10 @@ impl From<StorageError> for IpcError {
             StorageError::NotFound(_) => "not_found",
             StorageError::SchemaMismatch { .. } => "schema_mismatch",
             StorageError::Backup(_) => "backup",
+            StorageError::Constraint(_) => "constraint",
+            StorageError::Pack(_) => "pack",
+            StorageError::Conflict(_) => "conflict",
+            StorageError::Unsupported(_) => "unsupported",
             StorageError::Sqlite(rusqlite_err)
                 if rusqlite_err.sqlite_error_code()
                     == Some(deskpal_storage::rusqlite::ErrorCode::ConstraintViolation) =>
@@ -358,6 +362,7 @@ pub async fn delete_persona(state: State<'_, AppState>, id: String) -> IpcResult
 
 #[derive(Debug, Clone, Deserialize, Type)]
 pub struct CharacterUpdate {
+    pub pack_id: String,
     pub display_name: String,
     pub persona_id: String,
     pub role_ids: Vec<String>,
@@ -379,16 +384,178 @@ pub async fn update_character(
         }
         .into());
     }
-    state
-        .db
-        .write(|c| repo::update_character(c, &id, name, &update.persona_id, &update.role_ids))?;
+    state.db.write(|c| {
+        if let Err(e) = check_pack_id(c, &update.pack_id)? {
+            return Ok(Err(e));
+        }
+        repo::update_character(
+            c,
+            &id,
+            &update.pack_id,
+            name,
+            &update.persona_id,
+            &update.role_ids,
+        )
+        .map(Ok)
+    })??;
     state.bus.publish(DomainEvent::CharacterUpdated { id });
     Ok(())
 }
 
+// ---- character packs ----------------------------------------------------------
+
+pub const BUILTIN_PACK: &str = "pal_classic";
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PackInfo {
+    pub id: String,
+    pub name: String,
+    pub builtin: bool,
+    pub has_voice: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct ImportResult {
+    pub pack: PackInfo,
+    pub warnings: Vec<String>,
+}
+
+fn pack_info(p: repo::PackRow) -> PackInfo {
+    PackInfo {
+        id: p.id,
+        name: p.name,
+        builtin: false,
+        has_voice: p.has_voice,
+    }
+}
+
+/// `pack_id` must be the built-in pack or an installed one.
+/// Outer error is storage, inner is the `validation` answer. Called inside the
+/// mutating write closure so a concurrent `delete_pack` cannot race the check.
+fn check_pack_id(
+    c: &deskpal_storage::rusqlite::Connection,
+    pack_id: &str,
+) -> Result<IpcResult<()>, StorageError> {
+    if pack_id == BUILTIN_PACK || repo::list_packs(c)?.iter().any(|p| p.id == pack_id) {
+        return Ok(Ok(()));
+    }
+    Ok(Err(ValidationError {
+        field: "pack_id".into(),
+        message: "unknown character pack".into(),
+    }
+    .into()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_packs(state: State<'_, AppState>) -> IpcResult<Vec<PackInfo>> {
+    let builtin = PackInfo {
+        id: BUILTIN_PACK.into(),
+        name: "Pal Classic".into(),
+        builtin: true,
+        has_voice: false,
+    };
+    Ok(std::iter::once(builtin)
+        .chain(state.db.read(repo::list_packs)?.into_iter().map(pack_info))
+        .collect())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn import_pack(app: AppHandle, path: String) -> IpcResult<ImportResult> {
+    let source = require_absolute(&path)?;
+    let handle = app.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        deskpal_storage::packs::import_pack(&state.db, &state.packs_dir, &source)
+    })
+    .await
+    .map_err(|e| internal_msg(&format!("Pack import task failed: {e}")))??;
+    app.state::<AppState>()
+        .bus
+        .publish(DomainEvent::PackChanged {
+            id: report.pack.id.clone(),
+        });
+    Ok(ImportResult {
+        pack: pack_info(report.pack),
+        warnings: report.warnings,
+    })
+}
+
+/// Fails with `constraint` while any character uses the pack.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_pack(app: AppHandle, id: String) -> IpcResult<()> {
+    if id == BUILTIN_PACK {
+        return Err(ValidationError {
+            field: "id".into(),
+            message: "the built-in pack cannot be deleted".into(),
+        }
+        .into());
+    }
+    let (handle, pid) = (app.clone(), id.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        deskpal_storage::packs::remove_pack(&state.db, &state.packs_dir, &pid)
+    })
+    .await
+    .map_err(|e| internal_msg(&format!("Pack delete task failed: {e}")))??;
+    app.state::<AppState>()
+        .bus
+        .publish(DomainEvent::PackChanged { id });
+    Ok(())
+}
+
+/// Adds a character with default name, persona and no roles.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_character(
+    state: State<'_, AppState>,
+    pack_id: String,
+) -> IpcResult<CharacterInstance> {
+    let ch = state.db.write(|c| {
+        if let Err(e) = check_pack_id(c, &pack_id)? {
+            return Ok(Err(e));
+        }
+        repo::create_character(c, &pack_id, "Pal", "persona_cheerful", &[]).map(Ok)
+    })??;
+    state
+        .bus
+        .publish(DomainEvent::CharacterUpdated { id: ch.id.clone() });
+    Ok(ch)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_hotkeys(app: AppHandle) -> IpcResult<crate::hotkeys::HotkeysView> {
+    Ok(app.state::<crate::hotkeys::HotkeyState>().view())
+}
+
+/// Validates the whole set before touching the file, then re-registers and rebuilds the tray.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_hotkeys(
+    app: AppHandle,
+    bindings: std::collections::BTreeMap<String, String>,
+) -> IpcResult<crate::hotkeys::HotkeysView> {
+    let bindings = crate::hotkeys::validate_bindings(&bindings)?;
+    let view = crate::hotkeys::save(&app, bindings).map_err(|e| internal_msg(&e))?;
+    app.state::<AppState>()
+        .bus
+        .publish(DomainEvent::SettingChanged {
+            key: "hotkeys".into(),
+        });
+    if let Err(e) = crate::tray::refresh_menu(&app) {
+        tracing::warn!(error = %e, "failed to rebuild tray menu");
+    }
+    crate::hotkeys::announce_conflicts(&app, &view);
+    Ok(view)
+}
+
 /// Overlay-relative rectangle in CSS (logical) pixels.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct HitRect {
+    pub id: String,
     pub x: f64,
     pub y: f64,
     pub w: f64,
@@ -514,7 +681,7 @@ pub async fn export_tasks(
 }
 
 /// Writes `<path>.tmp` then renames over `path`; removes the tmp file on any failure.
-fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);

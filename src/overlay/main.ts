@@ -1,7 +1,8 @@
 import { commands, events, type CharacterInstance, type HitRect } from "../shared/bindings";
 import { describeError } from "../shared/errors";
-import { clampPosition, placeBubble } from "./bubble";
-import { createRenderer, loadPack, type CharacterRenderer } from "./renderer";
+import { clampPosition, placeBubble, shouldShow } from "./bubble";
+import { BUILTIN_PACK, createRenderer, loadPack, type CharacterRenderer, type PackManifest } from "./renderer";
+import { serialized } from "./serialize";
 import { StateMachine, isCharState } from "./state_machine";
 
 const BUBBLE_MS = 6000;
@@ -15,8 +16,9 @@ interface Pal {
   sm: StateMachine;
   x: number;
   y: number;
-  queue: { text: string; alert: boolean }[];
+  queue: { text: string; alert: boolean; priority: number }[];
   bubbleUntil: number;
+  bubblePriority: number | null;
 }
 
 let pals: Pal[] = [];
@@ -26,8 +28,8 @@ const screenSize = () => ({ w: window.innerWidth, h: window.innerHeight });
 
 function reportHitRegions() {
   const rects: HitRect[] = dragging
-    ? [{ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }] // keep the pointer while dragging
-    : pals.map((p) => ({ x: p.x, y: p.y, w: p.renderer.width, h: p.renderer.height }));
+    ? [{ id: "", x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }] // keep the pointer while dragging
+    : pals.map((p) => ({ id: p.data.id, x: p.x, y: p.y, w: p.renderer.width, h: p.renderer.height }));
   // shortcut: rectangular hit boxes; per-pixel alpha masks when odd-shaped packs arrive.
   commands.setHitRegions(rects).catch((e) => console.error(describeError(e)));
 }
@@ -36,9 +38,20 @@ function place(p: Pal) {
   p.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
 }
 
-async function createPal(data: CharacterInstance, index: number): Promise<Pal> {
-  const { manifest, base } = await loadPack(data.pack_id);
-  const renderer = await createRenderer(manifest, base, data.scale ?? 1);
+async function loadVisual(packId: string, installed: string[], scale: number) {
+  const { manifest, base } = await loadPack(packId, installed);
+  return { manifest, renderer: await createRenderer(manifest, base, scale) };
+}
+
+async function createPal(data: CharacterInstance, index: number, installed: string[]): Promise<Pal> {
+  let v: { manifest: PackManifest; renderer: CharacterRenderer };
+  try {
+    v = await loadVisual(data.pack_id, installed, data.scale ?? 1);
+  } catch (err) {
+    console.error(`pack ${data.pack_id} failed, using ${BUILTIN_PACK}:`, err);
+    v = await loadVisual(BUILTIN_PACK, [], data.scale ?? 1);
+  }
+  const { manifest, renderer } = v;
   const el = document.createElement("div");
   el.className = "char";
   el.appendChild(renderer.canvas);
@@ -63,6 +76,7 @@ async function createPal(data: CharacterInstance, index: number): Promise<Pal> {
     ...pos,
     queue: [],
     bubbleUntil: 0,
+    bubblePriority: null,
   };
   place(pal);
   attachDrag(pal);
@@ -126,6 +140,7 @@ function updateBubble(p: Pal, now: number) {
   const next = p.queue.shift();
   if (!next) {
     p.bubble.classList.remove("show");
+    p.bubblePriority = null;
     return;
   }
   p.bubble.textContent = next.text;
@@ -138,6 +153,7 @@ function updateBubble(p: Pal, now: number) {
   p.bubble.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
   p.bubble.classList.add("show");
   p.bubbleUntil = now + BUBBLE_MS;
+  p.bubblePriority = next.priority;
 }
 
 function frame() {
@@ -150,7 +166,9 @@ function frame() {
   }
 }
 
-async function load() {
+const load = serialized(loadOnce);
+
+async function loadOnce() {
   for (const p of pals) {
     p.renderer.dispose();
     p.el.remove();
@@ -158,7 +176,13 @@ async function load() {
   }
   pals = [];
   const chars = (await commands.getCharacterInstances()).filter((c) => c.is_visible);
-  const created = await Promise.allSettled(chars.map(createPal));
+  let installed: string[] = [];
+  try {
+    installed = (await commands.listPacks()).map((p) => p.id);
+  } catch (err) {
+    console.error(describeError(err)); // every character falls back to the built-in pack
+  }
+  const created = await Promise.allSettled(chars.map((c, i) => createPal(c, i, installed)));
   for (const r of created) {
     if (r.status === "fulfilled") pals.push(r.value);
     else console.error("character failed to load:", r.reason);
@@ -173,12 +197,19 @@ async function main() {
     const now = performance.now();
     for (const p of pals) {
       if (payload.character_id && payload.character_id !== p.data.id) continue;
+      // A lower-priority event (e.g. social chat) must not interrupt a visible alert, not even its animation.
+      if (payload.text && !shouldShow(p.bubblePriority, p.bubbleUntil, payload.priority, now)) continue;
       if (isCharState(payload.state)) p.sm.play(payload.state, now);
-      if (payload.text) p.queue.push({ text: payload.text, alert: payload.state === "alert" });
+      if (!payload.text) continue;
+      const item = { text: payload.text, alert: payload.state === "alert", priority: payload.priority };
+      if (p.bubblePriority !== null && now < p.bubbleUntil && payload.priority > p.bubblePriority) {
+        p.queue.unshift(item); // higher priority takes over the visible bubble now
+        p.bubbleUntil = 0;
+      } else p.queue.push(item);
     }
   });
   await events.domainEventMsg.listen(({ payload }) => {
-    if (payload.type === "character_updated") void load();
+    if (payload.type === "character_updated" || payload.type === "pack_changed") void load();
   });
   window.addEventListener("resize", () => {
     for (const p of pals) {

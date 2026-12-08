@@ -3,11 +3,14 @@
 
 pub mod events;
 pub mod export;
+pub mod hotkeys;
 pub mod models;
+pub mod pack;
 pub mod persona;
 pub mod rules;
 pub mod scheduler;
 pub mod snap;
+pub mod social;
 pub mod validation;
 
 pub use events::{DomainEvent, EventBus};

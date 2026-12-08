@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
   import Backup from "./Backup.svelte";
   import Builders from "./Builders.svelte";
+  import Packs from "./Packs.svelte";
+  import Hotkeys from "./Hotkeys.svelte";
 
-  let tab = $state<"general" | "builders" | "backup">("general");
+  let tab = $state<"general" | "builders" | "packs" | "hotkeys" | "backup">("general");
 
   let settings = $state<Settings | null>(null);
   let rules = $state<WellbeingRule[]>([]);
@@ -81,7 +84,12 @@
       lastEvent = JSON.stringify(e.payload);
       if (e.payload.type === "setting_changed") refresh();
     });
-    return () => void unlisten.then((f) => f());
+    // Tray "hotkey conflict" item jumps straight to the Hotkeys tab.
+    const unlistenTab = listen<"hotkeys">("settings-tab", (e) => (tab = e.payload));
+    return () => {
+      void unlisten.then((f) => f());
+      void unlistenTab.then((f) => f());
+    };
   });
 </script>
 
@@ -94,6 +102,8 @@
   <p class="tabs">
     <button class:active={tab === "general"} aria-pressed={tab === "general"} onclick={() => (tab = "general")}>General</button>
     <button class:active={tab === "builders"} aria-pressed={tab === "builders"} onclick={() => (tab = "builders")}>Roles & Personas</button>
+    <button class:active={tab === "packs"} aria-pressed={tab === "packs"} onclick={() => (tab = "packs")}>Packs</button>
+    <button class:active={tab === "hotkeys"} aria-pressed={tab === "hotkeys"} onclick={() => (tab = "hotkeys")}>Hotkeys</button>
     <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>Backup</button>
   </p>
 
@@ -162,6 +172,10 @@
   </section>
   {:else if tab === "builders"}
     <Builders />
+  {:else if tab === "packs"}
+    <Packs />
+  {:else if tab === "hotkeys"}
+    <Hotkeys />
   {:else}
     <Backup />
   {/if}
