@@ -45,11 +45,18 @@ pub struct Interaction {
     pub duration_ms: u32,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SocialState {
     current: Option<Interaction>,
     pair_started: HashMap<(String, String), DateTime<Utc>>,
     last_reminder: HashMap<String, DateTime<Utc>>,
+    cooldown: Duration,
+}
+
+impl Default for SocialState {
+    fn default() -> Self {
+        Self::with_cooldown(cooldown())
+    }
 }
 
 fn gap(p: &SocialPal, q: &SocialPal) -> f64 {
@@ -59,6 +66,15 @@ fn gap(p: &SocialPal, q: &SocialPal) -> f64 {
 }
 
 impl SocialState {
+    pub fn with_cooldown(cooldown: Duration) -> Self {
+        Self {
+            current: None,
+            pair_started: HashMap::new(),
+            last_reminder: HashMap::new(),
+            cooldown,
+        }
+    }
+
     pub fn note_reminder(&mut self, id: &str, now: DateTime<Utc>) {
         self.last_reminder.insert(id.to_string(), now);
     }
@@ -108,7 +124,7 @@ impl SocialState {
                     || self
                         .pair_started
                         .get(&key)
-                        .is_some_and(|s| now - *s < cooldown())
+                        .is_some_and(|s| now - *s < self.cooldown)
                 {
                     continue;
                 }
@@ -199,6 +215,15 @@ mod tests {
         assert!(st.evaluate(&p, true, t0() + s(7)).is_none());
         assert!(st.evaluate(&p, true, t0() + s(14 * 60 + 59)).is_none());
         assert!(st.evaluate(&p, true, t0() + s(15 * 60)).is_some());
+    }
+
+    #[test]
+    fn with_cooldown_overrides_pair_cooldown() {
+        let mut st = SocialState::with_cooldown(s(10));
+        let p = pair(100.0);
+        assert!(st.evaluate(&p, true, t0()).is_some());
+        assert!(st.evaluate(&p, true, t0() + s(9)).is_none());
+        assert!(st.evaluate(&p, true, t0() + s(10)).is_some());
     }
 
     #[test]

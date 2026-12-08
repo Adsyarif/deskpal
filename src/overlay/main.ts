@@ -200,7 +200,12 @@ async function main() {
       // A lower-priority event (e.g. social chat) must not interrupt a visible alert, not even its animation.
       if (payload.text && !shouldShow(p.bubblePriority, p.bubbleUntil, payload.priority, now)) continue;
       if (isCharState(payload.state)) p.sm.play(payload.state, now);
-      if (payload.text) p.queue.push({ text: payload.text, alert: payload.state === "alert", priority: payload.priority });
+      if (!payload.text) continue;
+      const item = { text: payload.text, alert: payload.state === "alert", priority: payload.priority };
+      if (p.bubblePriority !== null && now < p.bubbleUntil && payload.priority > p.bubblePriority) {
+        p.queue.unshift(item); // higher priority takes over the visible bubble now
+        p.bubbleUntil = 0;
+      } else p.queue.push(item);
     }
   });
   await events.domainEventMsg.listen(({ payload }) => {
