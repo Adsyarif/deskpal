@@ -52,6 +52,7 @@ export async function createRenderer(manifest: PackManifest, base: string, scale
     throw new Error(`renderer "${manifest.renderer}" not supported yet`);
   }
   const img = new Image();
+  img.crossOrigin = "anonymous"; // installed packs are cross-origin; needs ACAO on the pack protocol or the canvas taints
   img.src = base + manifest.sprite.image;
   await img.decode();
   return new SpriteRenderer(manifest, img, scale);

@@ -52,12 +52,18 @@ pub fn handle<R: Runtime>(
         return not_found();
     };
     match std::fs::read(&path) {
-        Ok(bytes) => Response::builder()
-            .header(header::CONTENT_TYPE, mime)
-            .body(Cow::Owned(bytes))
-            .unwrap_or_else(|_| not_found()),
+        Ok(bytes) => ok_response(mime, bytes),
         Err(_) => not_found(),
     }
+}
+
+/// ACAO `*` lets the overlay `crossOrigin="anonymous"` image stay untainted for hit-mask reads.
+fn ok_response(mime: &str, bytes: Vec<u8>) -> Response<Cow<'static, [u8]>> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(Cow::Owned(bytes))
+        .unwrap_or_else(|_| not_found())
 }
 
 /// Removes `.staging-*` dirs left behind by a crash mid-import.
@@ -112,6 +118,13 @@ mod tests {
         ] {
             assert_eq!(resolve(d, bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn success_response_allows_cors() {
+        let r = ok_response("image/png", vec![1]);
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     }
 
     #[test]

@@ -75,7 +75,7 @@
     <tbody>
       {#each history as h, i (i)}
         <tr>
-          <td>{new Date(h.created_at).toLocaleString()}</td>
+          <td>{new Date(h.created_at).toLocaleString(loc.current === "id" ? "id-ID" : "en-US")}</td>
           <td>{h.kind}</td>
           <td>{h.file_name}</td>
           <td>{h.status}</td>

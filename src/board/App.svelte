@@ -139,7 +139,7 @@
   function dueLabel(t: Task): { text: string; cls: string } | null {
     if (!t.deadline) return null;
     const ms = new Date(t.deadline).getTime() - now;
-    const text = new Date(t.deadline).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+    const text = new Date(t.deadline).toLocaleString(loc.current === "id" ? "id-ID" : "en-US", { dateStyle: "short", timeStyle: "short" });
     if (t.status === "done") return { text, cls: "" };
     if (ms <= 0) return { text: tr(loc.current, "board.overdue", { when: text }), cls: "overdue" };
     if (ms <= 15 * 60_000) return { text: tr(loc.current, "board.due_soon", { when: text }), cls: "soon" };

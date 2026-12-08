@@ -4,13 +4,14 @@
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
   import { createLocale } from "../shared/locale.svelte";
-  import { t } from "../shared/i18n";
+  import { t, type Key } from "../shared/i18n";
   import Backup from "./Backup.svelte";
   import Builders from "./Builders.svelte";
   import Packs from "./Packs.svelte";
   import Hotkeys from "./Hotkeys.svelte";
 
   const locale = createLocale();
+  const dl = $derived(locale.current === "id" ? "id-ID" : "en-US");
 
   let tab = $state<"general" | "builders" | "packs" | "hotkeys" | "backup">("general");
 
@@ -131,7 +132,7 @@
       </label>
       {#if snoozedUntil}
         <p>
-          {t(locale.current, "settings.snoozed_until", { time: snoozedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
+          {t(locale.current, "settings.snoozed_until", { time: snoozedUntil.toLocaleTimeString(dl, { hour: "2-digit", minute: "2-digit" }) })}
           <button onclick={() => setSetting({ clear_snooze: true })}>{t(locale.current, "settings.resume")}</button>
         </p>
       {/if}
@@ -156,7 +157,7 @@
         <li>
           <label>
             <input type="checkbox" checked={rule.enabled} onchange={() => toggleRule(rule)} />
-            {t(locale.current, "settings.rule", { kind: rule.kind, minutes: rule.interval_minutes, from: rule.active_from, to: rule.active_to })}
+            {t(locale.current, "settings.rule", { kind: t(locale.current, `settings.kind.${rule.kind}` as Key), minutes: rule.interval_minutes, from: rule.active_from, to: rule.active_to })}
           </label>
         </li>
       {/each}
@@ -175,7 +176,7 @@
         <li class:done={task.status === "done"}>
           <span class="swatch" style:background={task.color}></span>
           {task.title}
-          {#if task.deadline}<small>{t(locale.current, "settings.due", { when: new Date(task.deadline).toLocaleString() })}</small>{/if}
+          {#if task.deadline}<small>{t(locale.current, "settings.due", { when: new Date(task.deadline).toLocaleString(dl) })}</small>{/if}
           {#if task.status === "open"}<button onclick={() => complete(task.id)}>{t(locale.current, "settings.done")}</button>{/if}
         </li>
       {/each}
