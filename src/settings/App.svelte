@@ -3,10 +3,14 @@
   import { listen } from "@tauri-apps/api/event";
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t } from "../shared/i18n";
   import Backup from "./Backup.svelte";
   import Builders from "./Builders.svelte";
   import Packs from "./Packs.svelte";
   import Hotkeys from "./Hotkeys.svelte";
+
+  const locale = createLocale();
 
   let tab = $state<"general" | "builders" | "packs" | "hotkeys" | "backup">("general");
 
@@ -115,10 +119,10 @@
     <h2>Settings</h2>
     {#if settings}
       <label>
-        Language
+        {t(locale.current, "settings.language")}
         <select value={settings.locale} onchange={(e) => setSetting({ locale: e.currentTarget.value as "en" | "id" })}>
-          <option value="en">English</option>
-          <option value="id">Bahasa Indonesia</option>
+          <option value="en">{t(locale.current, "settings.language.en")}</option>
+          <option value="id">{t(locale.current, "settings.language.id")}</option>
         </select>
       </label>
       <label>

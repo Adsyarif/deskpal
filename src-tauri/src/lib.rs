@@ -109,6 +109,11 @@ pub fn run() {
                 loop {
                     match rx.recv().await {
                         Ok(ev) => {
+                            if matches!(&ev, deskpal_core::DomainEvent::SettingChanged { key } if key == "locale" || key == "*") {
+                                if let Err(e) = tray::refresh_menu(&handle) {
+                                    tracing::warn!(error = %e, "failed to rebuild tray on locale change");
+                                }
+                            }
                             if let Err(e) = ipc::DomainEventMsg(ev).emit(&handle) {
                                 tracing::warn!(error = %e, "failed to emit domain event");
                             }

@@ -18,6 +18,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_specta::Event;
 
 use crate::ipc::CharacterEvent;
+use crate::AppState;
+use deskpal_core::i18n;
+use deskpal_core::models::{Locale, Settings};
+use deskpal_storage::repo;
 
 const FILE: &str = "hotkeys_v2.json";
 
@@ -161,23 +165,34 @@ pub fn init(app: &AppHandle) {
     });
 }
 
-fn conflict_text(accel: &str, fallback: Option<&str>) -> String {
+fn conflict_text(locale: Locale, accel: &str, fallback: Option<&str>) -> String {
+    let head = i18n::fill(i18n::text(locale, "hotkey.conflict"), &[("accel", accel)]);
     match fallback {
         Some(f) => {
-            format!("Shortcut {accel} dipakai aplikasi lain. Coba {f} di Settings → Hotkeys.")
+            let tail = i18n::fill(
+                i18n::text(locale, "hotkey.conflict_fallback"),
+                &[("fallback", f)],
+            );
+            format!("{head} {tail}")
         }
-        None => format!("Shortcut {accel} dipakai aplikasi lain."),
+        None => head,
     }
 }
 
 pub fn announce_conflicts(app: &AppHandle, view: &HotkeysView) {
+    let locale = app
+        .state::<AppState>()
+        .db
+        .read(repo::get_settings)
+        .map(|m| Settings::from_map(&m).locale)
+        .unwrap_or(Locale::En);
     for (action, s) in &view.status {
         if let HotkeyStatus::Conflict { suggested_fallback } = s {
             let accel = view.bindings.get(action).map_or("", String::as_str);
             let ev = CharacterEvent {
                 character_id: None,
                 state: "alert".into(),
-                text: conflict_text(accel, suggested_fallback.as_deref()),
+                text: conflict_text(locale, accel, suggested_fallback.as_deref()),
                 priority: 1,
             };
             if let Err(e) = ev.emit(app) {
@@ -288,12 +303,16 @@ mod tests {
     #[test]
     fn conflict_text_omits_missing_fallback() {
         assert_eq!(
-            conflict_text("Ctrl+Alt+D", Some("Ctrl+Alt+Shift+D")),
+            conflict_text(Locale::Id, "Ctrl+Alt+D", Some("Ctrl+Alt+Shift+D")),
             "Shortcut Ctrl+Alt+D dipakai aplikasi lain. Coba Ctrl+Alt+Shift+D di Settings → Hotkeys."
         );
         assert_eq!(
-            conflict_text("Ctrl+Alt+Shift+D", None),
+            conflict_text(Locale::Id, "Ctrl+Alt+Shift+D", None),
             "Shortcut Ctrl+Alt+Shift+D dipakai aplikasi lain."
+        );
+        assert_eq!(
+            conflict_text(Locale::En, "Ctrl+Alt+D", Some("Ctrl+Alt+Shift+D")),
+            "Shortcut Ctrl+Alt+D is used by another app. Try Ctrl+Alt+Shift+D in Settings → Hotkeys."
         );
     }
 }

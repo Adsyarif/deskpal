@@ -5,6 +5,7 @@ pub mod audio;
 pub mod events;
 pub mod export;
 pub mod hotkeys;
+pub mod i18n;
 pub mod models;
 pub mod pack;
 pub mod persona;

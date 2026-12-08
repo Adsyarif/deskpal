@@ -198,7 +198,7 @@ pub async fn run(app: AppHandle) {
                 })
                 .collect()
         };
-        if let Some(it) = social.evaluate(&pals, social_ok, now) {
+        if let Some(it) = social.evaluate(&pals, social_ok, now, settings.locale) {
             tracing::info!(a = %it.a, b = %it.b, "social chat");
             emit(&app, Some(it.a.clone()), "talk", it.line_a, 0);
             pending = Some((

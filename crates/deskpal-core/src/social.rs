@@ -1,6 +1,7 @@
 //! Proximity chat between characters: pure evaluator, no Tauri. The shell feeds it box
 //! positions and reminder events; it decides when a short interaction starts.
 
+use crate::models::Locale;
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 
@@ -15,8 +16,7 @@ pub fn reminder_quiet() -> Duration {
     Duration::seconds(60)
 }
 
-// shortcut: fixed lines, move to persona templates when i18n lands
-const LINES: [(&str, &str); 3] = [
+const LINES_ID: [(&str, &str); 3] = [
     ("Halo! Lagi sibuk ya?", "Lumayan, semangat terus ya!"),
     (
         "Sudah minum air belum?",
@@ -24,6 +24,22 @@ const LINES: [(&str, &str); 3] = [
     ),
     ("Yuk istirahat sebentar.", "Boleh, regangkan badan dulu."),
 ];
+
+const LINES_EN: [(&str, &str); 3] = [
+    ("Hi! Busy right now?", "Kind of, keep it up!"),
+    (
+        "Have you had some water yet?",
+        "Just did, thanks for the reminder!",
+    ),
+    ("Let's take a short break.", "Sure, stretch first."),
+];
+
+pub fn lines(locale: Locale) -> &'static [(&'static str, &'static str)] {
+    match locale {
+        Locale::En => &LINES_EN,
+        Locale::Id => &LINES_ID,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SocialPal {
@@ -105,6 +121,7 @@ impl SocialState {
         pals: &[SocialPal],
         user_active: bool,
         now: DateTime<Utc>,
+        locale: Locale,
     ) -> Option<Interaction> {
         if !user_active || self.active(now).is_some() {
             return None;
@@ -128,7 +145,8 @@ impl SocialState {
                 {
                     continue;
                 }
-                let (la, lb) = LINES[(now.timestamp() as usize) % LINES.len()];
+                let lines = lines(locale);
+                let (la, lb) = lines[(now.timestamp() as usize) % lines.len()];
                 let it = Interaction {
                     a: p.id.clone(),
                     b: q.id.clone(),
@@ -173,7 +191,7 @@ mod tests {
     #[test]
     fn starts_when_in_range() {
         let i = SocialState::default()
-            .evaluate(&pair(100.0), true, t0())
+            .evaluate(&pair(100.0), true, t0(), Locale::Id)
             .unwrap();
         assert_eq!(i.duration_ms, 6000);
     }
@@ -181,20 +199,22 @@ mod tests {
     #[test]
     fn no_interaction_when_overlapping_or_other_monitor() {
         assert!(SocialState::default()
-            .evaluate(&pair(0.0), true, t0())
+            .evaluate(&pair(0.0), true, t0(), Locale::Id)
             .is_none());
         let mut p = pair(100.0);
         p[1].monitor_id = Some("other".into());
-        assert!(SocialState::default().evaluate(&p, true, t0()).is_none());
+        assert!(SocialState::default()
+            .evaluate(&p, true, t0(), Locale::Id)
+            .is_none());
     }
 
     #[test]
     fn no_interaction_when_too_far_or_user_idle() {
         assert!(SocialState::default()
-            .evaluate(&pair(601.0), true, t0())
+            .evaluate(&pair(601.0), true, t0(), Locale::Id)
             .is_none());
         assert!(SocialState::default()
-            .evaluate(&pair(100.0), false, t0())
+            .evaluate(&pair(100.0), false, t0(), Locale::Id)
             .is_none());
     }
 
@@ -203,45 +223,69 @@ mod tests {
         let mut st = SocialState::default();
         let mut p = pair(100.0);
         p.push(pal("c", 400.0, "m"));
-        assert!(st.evaluate(&p, true, t0()).is_some());
-        assert!(st.evaluate(&p, true, t0() + s(1)).is_none());
+        assert!(st.evaluate(&p, true, t0(), Locale::Id).is_some());
+        assert!(st.evaluate(&p, true, t0() + s(1), Locale::Id).is_none());
     }
 
     #[test]
     fn tc_v2_int_02_cooldown_15min() {
         let mut st = SocialState::default();
         let p = pair(100.0);
-        assert!(st.evaluate(&p, true, t0()).is_some());
-        assert!(st.evaluate(&p, true, t0() + s(7)).is_none());
-        assert!(st.evaluate(&p, true, t0() + s(14 * 60 + 59)).is_none());
-        assert!(st.evaluate(&p, true, t0() + s(15 * 60)).is_some());
+        assert!(st.evaluate(&p, true, t0(), Locale::Id).is_some());
+        assert!(st.evaluate(&p, true, t0() + s(7), Locale::Id).is_none());
+        assert!(st
+            .evaluate(&p, true, t0() + s(14 * 60 + 59), Locale::Id)
+            .is_none());
+        assert!(st
+            .evaluate(&p, true, t0() + s(15 * 60), Locale::Id)
+            .is_some());
     }
 
     #[test]
     fn with_cooldown_overrides_pair_cooldown() {
         let mut st = SocialState::with_cooldown(s(10));
         let p = pair(100.0);
-        assert!(st.evaluate(&p, true, t0()).is_some());
-        assert!(st.evaluate(&p, true, t0() + s(9)).is_none());
-        assert!(st.evaluate(&p, true, t0() + s(10)).is_some());
+        assert!(st.evaluate(&p, true, t0(), Locale::Id).is_some());
+        assert!(st.evaluate(&p, true, t0() + s(9), Locale::Id).is_none());
+        assert!(st.evaluate(&p, true, t0() + s(10), Locale::Id).is_some());
     }
 
     #[test]
     fn tc_v2_int_05_preempted_by_work_event() {
         let mut st = SocialState::default();
         let p = pair(100.0);
-        st.evaluate(&p, true, t0()).unwrap();
+        st.evaluate(&p, true, t0(), Locale::Id).unwrap();
         assert!(st.preempt("a", t0() + s(2)));
         assert!(st.active(t0() + s(2)).is_none());
-        assert!(st.evaluate(&p, true, t0() + s(30)).is_none());
-        assert!(st.evaluate(&p, true, t0() + s(15 * 60 + 1)).is_some());
+        assert!(st.evaluate(&p, true, t0() + s(30), Locale::Id).is_none());
+        assert!(st
+            .evaluate(&p, true, t0() + s(15 * 60 + 1), Locale::Id)
+            .is_some());
     }
 
     #[test]
     fn recent_reminder_blocks() {
         let mut st = SocialState::default();
         st.note_reminder("a", t0());
-        assert!(st.evaluate(&pair(100.0), true, t0() + s(59)).is_none());
-        assert!(st.evaluate(&pair(100.0), true, t0() + s(60)).is_some());
+        assert!(st
+            .evaluate(&pair(100.0), true, t0() + s(59), Locale::Id)
+            .is_none());
+        assert!(st
+            .evaluate(&pair(100.0), true, t0() + s(60), Locale::Id)
+            .is_some());
+    }
+
+    #[test]
+    fn social_lines_per_locale() {
+        let en = SocialState::default()
+            .evaluate(&pair(100.0), true, t0(), Locale::En)
+            .unwrap();
+        let id = SocialState::default()
+            .evaluate(&pair(100.0), true, t0(), Locale::Id)
+            .unwrap();
+        assert!(lines(Locale::En).iter().any(|l| l.0 == en.line_a));
+        assert!(lines(Locale::Id).iter().any(|l| l.0 == id.line_a));
+        assert_ne!(en.line_a, id.line_a);
+        assert_eq!(lines(Locale::En).len(), lines(Locale::Id).len());
     }
 }
