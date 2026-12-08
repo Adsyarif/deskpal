@@ -290,7 +290,7 @@ fn overwrite(
                     Err(e)
                 }
                 Err(re) => Err(StorageError::Backup(format!(
-                    "import failed ({e}) and restoring the previous database also failed ({re});                      the live database may be damaged, snapshot is at {}",
+                    "import failed ({e}) and restoring the previous database also failed ({re}); the live database may be damaged, snapshot is at {}",
                     snap_dir.display()
                 ))),
             };

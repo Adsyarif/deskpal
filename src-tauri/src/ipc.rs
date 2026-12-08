@@ -429,7 +429,10 @@ pub async fn snap_position(app: AppHandle, rect: Rect) -> IpcResult<Option<SnapP
     else {
         return Err(internal_msg("overlay geometry unavailable"));
     };
+    #[cfg(windows)]
     let exclude = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let exclude = 0isize;
     // Same physical -> overlay logical convention as the hit-test thread.
     let windows: Vec<Rect> = crate::winlist::visible_windows(exclude)
         .into_iter()
