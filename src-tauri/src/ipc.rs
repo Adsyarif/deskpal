@@ -40,6 +40,7 @@ impl From<StorageError> for IpcError {
         let code = match &e {
             StorageError::NotFound(_) => "not_found",
             StorageError::SchemaMismatch { .. } => "schema_mismatch",
+            StorageError::Backup(_) => "backup",
             StorageError::Sqlite(rusqlite_err)
                 if rusqlite_err.sqlite_error_code()
                     == Some(deskpal_storage::rusqlite::ErrorCode::ConstraintViolation) =>
@@ -549,4 +550,93 @@ mod write_atomic_tests {
         std::fs::create_dir_all(&d).unwrap();
         d
     }
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct BackupInfo {
+    pub created_at: String,
+    pub db_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct BackupHistoryRow {
+    pub kind: String,
+    pub file_name: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub created_at: String,
+}
+
+fn require_absolute(path: &str) -> Result<std::path::PathBuf, ValidationError> {
+    let p = std::path::PathBuf::from(path);
+    if p.is_absolute() {
+        Ok(p)
+    } else {
+        Err(ValidationError {
+            field: "path".into(),
+            message: "Path must be absolute".into(),
+        })
+    }
+}
+
+fn join_err(e: tauri::Error) -> IpcError {
+    internal_msg(&format!("Backup task failed: {e}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn export_backup(app: AppHandle, path: String) -> IpcResult<BackupInfo> {
+    let target = require_absolute(&path)?;
+    let m = tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        deskpal_storage::backup::export(&state.db, &target, env!("CARGO_PKG_VERSION"))
+    })
+    .await
+    .map_err(join_err)??;
+    Ok(BackupInfo {
+        created_at: m.created_at,
+        db_sha256: m.db_sha256,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn import_backup(app: AppHandle, path: String) -> IpcResult<BackupInfo> {
+    let source = require_absolute(&path)?;
+    let handle = app.clone();
+    let m = tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        deskpal_storage::backup::import(&state.db, &source)
+    })
+    .await
+    .map_err(join_err)??;
+    // Data was replaced wholesale: make every window reload.
+    let state = app.state::<AppState>();
+    state
+        .bus
+        .publish(DomainEvent::SettingChanged { key: "*".into() });
+    state
+        .bus
+        .publish(DomainEvent::CharacterUpdated { id: "*".into() });
+    Ok(BackupInfo {
+        created_at: m.created_at,
+        db_sha256: m.db_sha256,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_backup_history(state: State<'_, AppState>) -> IpcResult<Vec<BackupHistoryRow>> {
+    Ok(state
+        .db
+        .read(|c| repo::list_backup_history(c, 50))?
+        .into_iter()
+        .map(|r| BackupHistoryRow {
+            kind: r.kind,
+            file_name: r.file_name,
+            status: r.status,
+            error: r.error,
+            created_at: r.created_at,
+        })
+        .collect())
 }

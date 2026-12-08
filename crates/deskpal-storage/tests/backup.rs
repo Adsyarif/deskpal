@@ -353,3 +353,16 @@ fn import_rejects_unmigratable_backup() {
     assert_eq!(live_version(&db), 3);
     assert_eq!(last_history(&db, "import").as_deref(), Some("failed"));
 }
+
+#[test]
+fn history_lists_newest_first_with_limit() {
+    let (dir, db) = fresh_with_task();
+    for name in ["a.zip", "b.zip", "c.zip"] {
+        export(&db, &dir.path().join(name), "t").unwrap();
+    }
+    let rows = db.read(|c| repo::list_backup_history(c, 2)).unwrap();
+    let names: Vec<_> = rows.iter().map(|r| r.file_name.as_str()).collect();
+    assert_eq!(names, ["c.zip", "b.zip"]);
+    assert_eq!(rows[0].kind, "export");
+    assert_eq!(rows[0].status, "ok");
+}

@@ -32,6 +32,9 @@ export const commands = {
 	snapPosition: (rect: Rect, options?: InvokeOptions) => __TAURI_INVOKE<SnapPoint | null>("snap_position", { rect }, options),
 	openWindow: (kind: WindowKind, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_window", { kind }, options),
 	exportTasks: (path: string, format: ExportFormat, tag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("export_tasks", { path, format, tag }, options),
+	exportBackup: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("export_backup", { path }, options),
+	importBackup: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("import_backup", { path }, options),
+	listBackupHistory: (options?: InvokeOptions) => __TAURI_INVOKE<BackupHistoryRow_Serialize[]>("list_backup_history", undefined, options),
 };
 
 /** Events */
@@ -41,6 +44,29 @@ export const events = {
 };
 
 /* Types */
+export type BackupHistoryRow = BackupHistoryRow_Serialize | BackupHistoryRow_Deserialize;
+
+export type BackupHistoryRow_Deserialize = {
+	kind: string,
+	file_name: string,
+	status: string,
+	error?: string | null,
+	created_at: string,
+};
+
+export type BackupHistoryRow_Serialize = {
+	kind: string,
+	file_name: string,
+	status: string,
+	error: string | null,
+	created_at: string,
+};
+
+export type BackupInfo = {
+	created_at: string,
+	db_sha256: string,
+};
+
 /**  Something a character should do/say (event name: `character-event`). */
 export type CharacterEvent = CharacterEvent_Serialize | CharacterEvent_Deserialize;
 

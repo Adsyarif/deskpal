@@ -46,6 +46,9 @@ fn specta_builder() -> Builder<tauri::Wry> {
             ipc::snap_position,
             ipc::open_window,
             ipc::export_tasks,
+            ipc::export_backup,
+            ipc::import_backup,
+            ipc::list_backup_history,
         ])
         .events(collect_events![ipc::DomainEventMsg, ipc::CharacterEvent])
 }

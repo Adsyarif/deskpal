@@ -24,6 +24,34 @@ fn not_found(what: &str, id: &str) -> StorageError {
     StorageError::NotFound(format!("{what} '{id}'"))
 }
 
+// ---- backup history ---------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupHistoryRow {
+    pub kind: String,
+    pub file_name: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub created_at: String,
+}
+
+/// Newest first; `id` breaks ties between rows logged in the same millisecond.
+pub fn list_backup_history(conn: &Connection, limit: u32) -> Result<Vec<BackupHistoryRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT kind, file_name, status, error, created_at FROM backup_history          ORDER BY created_at DESC, id DESC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit], |r| {
+        Ok(BackupHistoryRow {
+            kind: r.get(0)?,
+            file_name: r.get(1)?,
+            status: r.get(2)?,
+            error: r.get(3)?,
+            created_at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 // ---- personas & roles -------------------------------------------------------
 
 pub fn list_personas(conn: &Connection) -> Result<Vec<Persona>> {

@@ -2,6 +2,10 @@
   import { onMount } from "svelte";
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import Backup from "./Backup.svelte";
+  import Builders from "./Builders.svelte";
+
+  let tab = $state<"general" | "builders" | "backup">("general");
 
   let settings = $state<Settings | null>(null);
   let rules = $state<WellbeingRule[]>([]);
@@ -87,8 +91,13 @@
     <button onclick={() => unwrap(commands.openWindow("board"))}>Open board</button>
     <button onclick={() => unwrap(commands.openWindow("onboarding"))}>Character & onboarding</button>
   </p>
-  <p class="muted">Phase 1 debug panel: storage + IPC.</p>
+  <p class="tabs">
+    <button class:active={tab === "general"} aria-pressed={tab === "general"} onclick={() => (tab = "general")}>General</button>
+    <button class:active={tab === "builders"} aria-pressed={tab === "builders"} onclick={() => (tab = "builders")}>Roles & Personas</button>
+    <button class:active={tab === "backup"} aria-pressed={tab === "backup"} onclick={() => (tab = "backup")}>Backup</button>
+  </p>
 
+  {#if tab === "general"}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if lastEvent}<p class="muted">Last event: <code>{lastEvent}</code></p>{/if}
 
@@ -151,6 +160,11 @@
       {/each}
     </ul>
   </section>
+  {:else if tab === "builders"}
+    <Builders />
+  {:else}
+    <Backup />
+  {/if}
 </main>
 
 <style>
@@ -164,5 +178,6 @@
   .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: middle; }
   .muted { color: #666; font-size: 0.9em; }
   .error { color: #b00020; }
+  .active { font-weight: bold; }
   small { color: #666; margin-left: 0.5rem; }
 </style>
