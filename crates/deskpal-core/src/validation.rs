@@ -173,11 +173,26 @@ pub fn validate_wellbeing_update(
 
 /// Booleans and the locale enum are already type-checked by deserialization;
 /// only numeric ranges need checking here.
-pub fn validate_settings_patch(patch: SettingsPatch) -> Result<SettingsPatch, ValidationError> {
+pub fn validate_settings_patch(mut patch: SettingsPatch) -> Result<SettingsPatch, ValidationError> {
     if let Some(v) = patch.master_volume {
         if !(0.0..=1.0).contains(&v) {
             return Err(err("master_volume", "must be between 0 and 1"));
         }
+    }
+    if let Some(v) = &patch.snooze_until {
+        if patch.clear_snooze == Some(true) {
+            return Err(err("snooze_until", "cannot set and clear at once"));
+        }
+        let norm = normalize_utc("snooze_until", v)?;
+        let at = DateTime::parse_from_rfc3339(&norm).expect("normalized");
+        let ahead = at.with_timezone(&Utc) - Utc::now();
+        if ahead <= chrono::Duration::zero() || ahead > chrono::Duration::hours(24) {
+            return Err(err(
+                "snooze_until",
+                "must be in the future, within 24 hours",
+            ));
+        }
+        patch.snooze_until = Some(norm);
     }
     Ok(patch)
 }
@@ -290,6 +305,52 @@ mod tests {
         assert!(validate_settings_patch(p(0.5)).is_ok());
         assert!(validate_settings_patch(p(1.5)).is_err());
         assert!(validate_settings_patch(p(f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn snooze_must_be_future_and_within_24h() {
+        let at = |h: i64| SettingsPatch {
+            snooze_until: Some(
+                (Utc::now() + chrono::Duration::hours(h))
+                    .to_rfc3339_opts(SecondsFormat::Millis, true),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(
+            validate_settings_patch(at(-1)).unwrap_err().field,
+            "snooze_until"
+        );
+        assert!(validate_settings_patch(at(25)).is_err());
+        assert!(validate_settings_patch(at(1)).is_ok());
+        let both = SettingsPatch {
+            clear_snooze: Some(true),
+            ..at(1)
+        };
+        assert_eq!(
+            validate_settings_patch(both).unwrap_err().field,
+            "snooze_until"
+        );
+        let clear = SettingsPatch {
+            clear_snooze: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            clear.entries(),
+            vec![("snooze_until".to_string(), serde_json::Value::Null)]
+        );
+    }
+
+    #[test]
+    fn settings_from_map_reads_null_snooze() {
+        use crate::models::Settings;
+        let map = [("snooze_until".to_string(), json!(null))]
+            .into_iter()
+            .collect();
+        assert_eq!(Settings::from_map(&map).snooze_until, None);
+        let map = [("snooze_until".to_string(), json!("garbage"))]
+            .into_iter()
+            .collect();
+        assert_eq!(Settings::from_map(&map).snooze_until, None);
     }
 
     #[test]

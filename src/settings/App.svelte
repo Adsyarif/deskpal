@@ -9,6 +9,11 @@
   let error = $state("");
   let lastEvent = $state("");
 
+  let snoozedUntil = $derived.by(() => {
+    const d = settings?.snooze_until ? new Date(settings.snooze_until) : null;
+    return d && d.getTime() > Date.now() ? d : null;
+  });
+
   let title = $state("");
   let deadline = $state("");
 
@@ -68,7 +73,10 @@
 
   onMount(() => {
     refresh();
-    const unlisten = events.domainEventMsg.listen((e) => (lastEvent = JSON.stringify(e.payload)));
+    const unlisten = events.domainEventMsg.listen((e) => {
+      lastEvent = JSON.stringify(e.payload);
+      if (e.payload.type === "setting_changed") refresh();
+    });
     return () => void unlisten.then((f) => f());
   });
 </script>
@@ -98,6 +106,12 @@
         <input type="checkbox" checked={settings.global_mute} onchange={(e) => setSetting({ global_mute: e.currentTarget.checked })} />
         Mute all
       </label>
+      {#if snoozedUntil}
+        <p>
+          Snoozed until {snoozedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          <button onclick={() => setSetting({ clear_snooze: true })}>Resume</button>
+        </p>
+      {/if}
       <label>
         Master volume
         <input type="range" min="0" max="1" step="0.05" value={settings.master_volume} onchange={(e) => setSetting({ master_volume: Number(e.currentTarget.value) })} />

@@ -4,7 +4,7 @@ use deskpal_core::models::Settings;
 use deskpal_core::DomainEvent;
 use deskpal_storage::repo;
 use serde_json::Value;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
@@ -30,12 +30,24 @@ pub fn create(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
         settings.reminders_paused,
         None::<&str>,
     )?;
+    let snooze = Submenu::with_items(
+        app,
+        "Snooze reminders",
+        true,
+        &[
+            &MenuItem::with_id(app, "snooze_30", "30 minutes", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_60", "1 hour", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_120", "2 hours", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_off", "Resume now", true, None::<&str>)?,
+        ],
+    )?;
     let menu = Menu::with_items(
         app,
         &[
             &toggle,
             &mute,
             &pause,
+            &snooze,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "board", "Open board", true, None::<&str>)?,
             &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
@@ -56,6 +68,12 @@ pub fn create(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
             "toggle" => toggle_overlay(app, &toggle),
             "mute" => flip_setting(app, "global_mute", &mute),
             "pause" => flip_setting(app, "reminders_paused", &pause),
+            id @ ("snooze_30" | "snooze_60" | "snooze_120" | "snooze_off") => {
+                let mins = id
+                    .strip_prefix("snooze_")
+                    .and_then(|m| m.parse::<i64>().ok());
+                set_snooze(app, mins)
+            }
             "board" => windows::open(app, WindowKind::Board),
             "settings" => windows::open(app, WindowKind::Settings),
             "quit" => {
@@ -109,4 +127,23 @@ fn flip_setting(app: &AppHandle, key: &str, item: &CheckMenuItem<tauri::Wry>) ->
             Ok(())
         }
     }
+}
+
+/// Snoozes reminders for `mins` minutes from now, or clears the snooze when `None`.
+fn set_snooze(app: &AppHandle, mins: Option<i64>) -> tauri::Result<()> {
+    let state = app.state::<AppState>();
+    let value = mins.map_or(Value::Null, |m| {
+        let until = chrono::Utc::now() + chrono::Duration::minutes(m);
+        Value::String(until.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    });
+    match state
+        .db
+        .write(|c| repo::set_setting(c, "snooze_until", &value))
+    {
+        Ok(_) => state.bus.publish(DomainEvent::SettingChanged {
+            key: "snooze_until".into(),
+        }),
+        Err(e) => tracing::error!(error = %e, "failed to set snooze"),
+    }
+    Ok(())
 }

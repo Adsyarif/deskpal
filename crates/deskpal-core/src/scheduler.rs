@@ -42,6 +42,7 @@ pub struct Context<'a> {
     pub local_time: NaiveTime,
     pub idle_seconds: u64,
     pub paused: bool,
+    pub snooze_until: Option<DateTime<Utc>>,
     pub roles: RoleSpec,
     pub tasks: &'a [Task],
     pub rules: &'a [WellbeingRule],
@@ -70,7 +71,7 @@ impl Scheduler {
                 *since = ctx.now;
             }
         }
-        if ctx.paused {
+        if ctx.paused || ctx.snooze_until.is_some_and(|t| ctx.now < t) {
             return None;
         }
         if let Some(t) = self.last_spoke {
@@ -315,6 +316,7 @@ mod tests {
             local_time: now.time(),
             idle_seconds: idle,
             paused: false,
+            snooze_until: None,
             roles: RoleSpec {
                 daily_at: None,
                 ..ALL
@@ -420,6 +422,17 @@ mod tests {
             None,
             "daily prompt once per day"
         );
+    }
+
+    #[test]
+    fn snooze_until_gates_reminders() {
+        let tasks = [task("a", None, Some("2026-03-02T09:00:00.000Z"))];
+        let mut s = Scheduler::default();
+        let mut c = ctx(at(10, 0), 0, &tasks, &[]);
+        c.snooze_until = Some(at(10, 10));
+        assert_eq!(s.tick(&c), None);
+        c.now = at(10, 10);
+        assert_eq!(s.tick(&c).unwrap().line, "task_overdue");
     }
 
     #[test]

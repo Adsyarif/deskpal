@@ -58,6 +58,11 @@ pub async fn run(app: AppHandle) {
             Locale::Id => "id",
         };
         let now = Utc::now();
+        let snooze_until = settings
+            .snooze_until
+            .as_deref()
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .map(|d| d.with_timezone(&Utc));
         let local = Local::now();
         let specs: HashMap<&str, RoleSpec> = roles
             .iter()
@@ -78,6 +83,7 @@ pub async fn run(app: AppHandle) {
                 local_time: local.time(),
                 idle_seconds,
                 paused: settings.reminders_paused,
+                snooze_until,
                 roles: merge_specs(&ch.role_ids, &specs),
                 tasks: &tasks,
                 rules: &rules,

@@ -14,9 +14,9 @@ export const commands = {
 	completeTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("complete_task", { id }, options),
 	listWellbeingRules: (options?: InvokeOptions) => __TAURI_INVOKE<WellbeingRule[]>("list_wellbeing_rules", undefined, options),
 	updateWellbeingRule: (id: string, update: WellbeingRuleUpdate, options?: InvokeOptions) => __TAURI_INVOKE<WellbeingRule>("update_wellbeing_rule", { id, update }, options),
-	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("get_settings", undefined, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("get_settings", undefined, options),
 	/**  Writes every set field in one transaction and returns the full settings. */
-	setSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings>("set_settings", { patch }, options),
+	setSettings: (patch: SettingsPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("set_settings", { patch }, options),
 	listPersonas: (options?: InvokeOptions) => __TAURI_INVOKE<PersonaSummary[]>("list_personas", undefined, options),
 	listRoles: (options?: InvokeOptions) => __TAURI_INVOKE<RoleView[]>("list_roles", undefined, options),
 	saveRole: (id: string | null, input: RoleInput, options?: InvokeOptions) => __TAURI_INVOKE<RoleView>("save_role", { id, input }, options),
@@ -185,13 +185,7 @@ export type RoleView = {
 };
 
 /**  Typed view of the `settings` key-value table. */
-export type Settings = {
-	locale: Locale,
-	global_mute: boolean,
-	master_volume: number | null,
-	reminders_paused: boolean,
-	onboarding_done: boolean,
-};
+export type Settings = Settings_Serialize | Settings_Deserialize;
 
 /**  Partial update; `None` fields are left unchanged. */
 export type SettingsPatch = SettingsPatch_Serialize | SettingsPatch_Deserialize;
@@ -203,6 +197,9 @@ export type SettingsPatch_Deserialize = {
 	master_volume?: number | null,
 	reminders_paused?: boolean | null,
 	onboarding_done?: boolean | null,
+	snooze_until?: string | null,
+	/**  true stores `snooze_until = null`; never persisted itself. */
+	clear_snooze?: boolean | null,
 };
 
 /**  Partial update; `None` fields are left unchanged. */
@@ -212,6 +209,31 @@ export type SettingsPatch_Serialize = {
 	master_volume: number | null,
 	reminders_paused: boolean | null,
 	onboarding_done: boolean | null,
+	snooze_until: string | null,
+	/**  true stores `snooze_until = null`; never persisted itself. */
+	clear_snooze: boolean | null,
+};
+
+/**  Typed view of the `settings` key-value table. */
+export type Settings_Deserialize = {
+	locale: Locale,
+	global_mute: boolean,
+	master_volume: number | null,
+	reminders_paused: boolean,
+	onboarding_done: boolean,
+	/**  RFC 3339 UTC; reminders stay quiet until then. */
+	snooze_until?: string | null,
+};
+
+/**  Typed view of the `settings` key-value table. */
+export type Settings_Serialize = {
+	locale: Locale,
+	global_mute: boolean,
+	master_volume: number | null,
+	reminders_paused: boolean,
+	onboarding_done: boolean,
+	/**  RFC 3339 UTC; reminders stay quiet until then. */
+	snooze_until: string | null,
 };
 
 export type Task = Task_Serialize | Task_Deserialize;
