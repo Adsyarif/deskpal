@@ -84,6 +84,12 @@ impl<T> Mixer<T> {
         }
     }
 
+    /// Drops the queue and forgets the current sound.
+    pub fn clear(&mut self) {
+        self.queue.clear();
+        self.playing = None;
+    }
+
     /// Current sound ended; returns the next queued item to play, if any.
     pub fn finished(&mut self) -> Option<T> {
         match self.queue.pop_front() {
@@ -164,6 +170,17 @@ mod tests {
         assert_eq!(m.finished(), Some(4));
         assert_eq!(m.finished(), None);
         assert_eq!(m.playing, None);
+    }
+
+    #[test]
+    fn clear_resets_queue_and_playing() {
+        let mut m = Mixer::new(AudioMode::Sequential);
+        m.offer(3, 0);
+        m.offer(3, 1);
+        m.clear();
+        assert_eq!(m.playing, None);
+        assert!(m.queue.is_empty());
+        assert_eq!(m.offer(3, 2), Decision::PlayNow(2));
     }
 
     #[test]

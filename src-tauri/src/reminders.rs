@@ -51,14 +51,22 @@ pub async fn run(app: AppHandle) {
         // shortcut: bus drained once per tick, so mute stops sound within ~1 s; move to its own task if that feels slow
         loop {
             match bus_rx.try_recv() {
-                Ok(DomainEvent::SettingChanged { key }) if key == "global_mute" || key == "*" => {
+                Ok(DomainEvent::SettingChanged { key })
+                    if matches!(
+                        key.as_str(),
+                        "global_mute" | "reminders_paused" | "snooze_until" | "*"
+                    ) =>
+                {
                     player.stop_all()
                 }
                 Ok(DomainEvent::PackChanged { id }) => {
                     sounds_cache.remove(&id);
                 }
                 Ok(_) => {}
-                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => sounds_cache.clear(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                    sounds_cache.clear();
+                    player.stop_all();
+                }
                 Err(_) => break,
             }
         }
@@ -145,6 +153,7 @@ pub async fn run(app: AppHandle) {
                 if let Some(sound) =
                     audio::resolve(&state.packs_dir, &ch.pack_id, &mut sounds_cache, anim)
                 {
+                    // volume and mode apply per sound; a sound already playing is not changed
                     player.play(PlayReq {
                         sound,
                         volume,

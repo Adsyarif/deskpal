@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use deskpal_core::audio::{select_sound, AudioMode, Decision, Mixer, SoundRef};
 use deskpal_core::pack::is_plain_name;
@@ -101,8 +101,7 @@ fn run(mut out: Box<dyn Output>, rx: mpsc::Receiver<Cmd>) {
             }
             Ok(Cmd::Stop) => {
                 playing.drain(..).for_each(|mut p| p.stop());
-                mixer.queue.clear();
-                mixer.playing = None;
+                mixer.clear();
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
@@ -193,18 +192,36 @@ impl Output for Rodio {
             }
         }
         sink.set_volume(volume);
-        Ok(Box::new(RodioPlaying(sink)))
+        Ok(Box::new(RodioPlaying {
+            sink,
+            started: Instant::now(),
+        }))
     }
 }
 
-struct RodioPlaying(rodio::Sink);
+/// Pack audio is capped at 15 s; past this a sink that never empties is treated as dead.
+const MAX_SOUND: Duration = Duration::from_secs(16);
+
+fn is_done_or_expired(empty: bool, elapsed: Duration) -> bool {
+    empty || elapsed > MAX_SOUND
+}
+
+struct RodioPlaying {
+    sink: rodio::Sink,
+    started: Instant,
+}
 
 impl Playing for RodioPlaying {
     fn is_done(&self) -> bool {
-        self.0.empty()
+        // shortcut: no device-change reopen, audio stays dead until restart
+        let done = is_done_or_expired(self.sink.empty(), self.started.elapsed());
+        if done {
+            self.sink.stop();
+        }
+        done
     }
     fn stop(&mut self) {
-        self.0.stop();
+        self.sink.stop();
     }
 }
 
@@ -213,7 +230,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
 
     type Log = Arc<Mutex<Vec<String>>>;
 
@@ -305,6 +321,17 @@ mod tests {
         done.store(true, Ordering::SeqCst);
         assert!(wait_len(&log, 2));
         assert!(log.lock().unwrap()[1].contains("two"));
+    }
+
+    #[test]
+    fn done_when_empty_or_expired() {
+        assert!(!is_done_or_expired(false, Duration::from_secs(1)));
+        assert!(is_done_or_expired(true, Duration::from_secs(1)));
+        assert!(!is_done_or_expired(false, MAX_SOUND));
+        assert!(is_done_or_expired(
+            false,
+            MAX_SOUND + Duration::from_millis(1)
+        ));
     }
 
     #[test]
