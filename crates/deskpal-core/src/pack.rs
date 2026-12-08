@@ -81,13 +81,25 @@ fn in_range(field: &str, v: u32, lo: u32, hi: u32) -> Result<(), ValidationError
     }
 }
 
-/// A bare file name: no separators, no traversal, with the given extension.
-fn plain_file(field: &str, name: &str, ext: &str) -> Result<(), ValidationError> {
-    let ok = !name.is_empty()
-        && !name.contains(['/', '\\', ':'])
+/// A file name safe on every OS: no separators, no Windows-reserved device
+/// names or characters, no leading dot, no trailing dot or space.
+pub fn is_plain_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+    !name.is_empty()
+        && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        && !name.chars().any(char::is_control)
         && !name.starts_with('.')
-        && name.to_ascii_lowercase().ends_with(ext);
-    if ok {
+        && !name.ends_with(['.', ' '])
+        && !reserved
+}
+
+/// A bare file name with the given extension.
+fn plain_file(field: &str, name: &str, ext: &str) -> Result<(), ValidationError> {
+    if is_plain_name(name) && name.to_ascii_lowercase().ends_with(ext) {
         Ok(())
     } else {
         Err(err(field, format!("must be a plain *{ext} file name")))
@@ -231,6 +243,40 @@ mod tests {
     fn manifest_rejects_frame_out_of_range() {
         let b = manifest(|v| v["sprite"]["frame_width"] = 8.into());
         assert!(validate_manifest(&b).is_err());
+    }
+
+    #[test]
+    fn plain_name_rejects_reserved_and_odd_names() {
+        for bad in [
+            "CON.png",
+            "nul.wav",
+            "Com1.png",
+            "lpt9.txt",
+            "aux",
+            "a*b.png",
+            "a?.png",
+            "a\"b.png",
+            "a<b.png",
+            "a>b.png",
+            "a|b.png",
+            "a:b.png",
+            "a.png.",
+            "a.png ",
+            ".hidden.png",
+            "a/b.png",
+            "a\\b.png",
+        ] {
+            assert!(!is_plain_name(bad), "{bad}");
+        }
+        for ok in [
+            "sheet.png",
+            "com10.png",
+            "console.png",
+            "talk.wav",
+            "COM0.png",
+        ] {
+            assert!(is_plain_name(ok), "{ok}");
+        }
     }
 
     #[test]

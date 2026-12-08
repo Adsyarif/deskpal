@@ -4,6 +4,7 @@
 pub mod backup;
 pub mod db;
 pub mod migrations;
+pub mod packs;
 pub mod repo;
 
 pub use db::Db;
@@ -26,6 +27,12 @@ pub enum StorageError {
     Backup(String),
     #[error("{0}")]
     Constraint(String),
+    #[error("invalid pack: {0}")]
+    Pack(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("{0}")]
+    Unsupported(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
