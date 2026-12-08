@@ -618,6 +618,10 @@ pub async fn import_backup(app: AppHandle, path: String) -> IpcResult<BackupInfo
     state
         .bus
         .publish(DomainEvent::CharacterUpdated { id: "*".into() });
+    // The board only refreshes on task_* events.
+    state
+        .bus
+        .publish(DomainEvent::TaskUpdated { id: "*".into() });
     Ok(BackupInfo {
         created_at: m.created_at,
         db_sha256: m.db_sha256,
