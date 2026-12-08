@@ -72,7 +72,7 @@
 
 **Files:**
 - Create: `crates/deskpal-storage/migrations/004_character_packs.sql`, `crates/deskpal-core/src/pack.rs`
-- Modify: `crates/deskpal-storage/src/migrations.rs` (append to `MIGRATIONS`), `crates/deskpal-storage/src/repo.rs`, `crates/deskpal-core/src/lib.rs`, `crates/deskpal-storage/tests/storage.rs` (the version assertion changes from 3 to 4)
+- Modify: `crates/deskpal-storage/src/migrations.rs` (append to `MIGRATIONS`), `crates/deskpal-storage/src/repo.rs`, `crates/deskpal-core/src/lib.rs`, `crates/deskpal-storage/src/lib.rs` (new `StorageError::Constraint(String)`), `src-tauri/src/ipc.rs` (map `Constraint` to code `constraint`), `crates/deskpal-storage/tests/storage.rs` and `tests/backup.rs` (hardcoded schema `3` becomes `SUPPORTED_VERSION`; the "newer" `4` becomes `SUPPORTED_VERSION + 1`)
 
 **Interfaces:**
 - Produces, in `deskpal_core::pack`:
@@ -84,7 +84,7 @@
   - `const PACK_STATES: [&str; 7]`.
 - Produces, in `deskpal_storage::repo`:
   - `PackRow { id, name, renderer, version: u32, has_voice: bool, installed_at }`.
-  - `insert_pack(conn, &PackRow)`, `list_packs(conn) -> Vec<PackRow>`, `delete_pack(conn, id)`. `delete_pack` fails with `StorageError::Constraint` (or the existing constraint variant) when any `character_instances.pack_id = id`.
+  - `insert_pack(conn, &PackRow)`, `list_packs(conn) -> Vec<PackRow>`, `delete_pack(conn, id)`. `delete_pack` fails with the new `StorageError::Constraint("pack in use")` (`pack_id` has no FK, so check explicitly) when any `character_instances.pack_id = id`.
 
 - [ ] **Step 1: Write the failing tests.**
   - In `pack.rs` `#[cfg(test)]`:
@@ -179,7 +179,8 @@
     - List the packs.
     - "Import…" uses the dialog `open` filter `zip`, then calls `importPack` and shows warnings.
     - Delete is hidden for builtin packs.
-    - A per-character pack `<select>` uses the existing `update_character` with `pack_id`. If `CharacterPatch` lacks `pack_id`, add it, validated against `list_packs`.
+    - A per-character pack `<select>`: add `pack_id: String` to `ipc::CharacterUpdate`. Valid values are `pal_classic` or a row in `list_packs`; anything else fails with `validation`, field `pack_id`.
+    - An "Add character" button calls the new IPC `create_character(pack_id: String) -> CharacterInstance`. It reuses `repo::create_character(c, pack_id, "Pal", "persona_cheerful", &[])` and publishes `CharacterUpdated`. The overlay spawns the character on that event. Task 7's manual QA needs this.
   - **Overlay reload:** reload on `PackChanged` and `CharacterUpdated`.
 - [ ] **Step 4: Run the gate, regenerate the bindings, and do a manual check.**
   - Run `npm run tauri dev`.
@@ -299,10 +300,13 @@
 - Produces:
   - `CharacterEvent` for a social line: `state: "talk"`, `priority: 0`.
   - `line_b` is emitted 3 s after `line_a`. Use a `pending: Option<(Instant, CharacterEvent)>` in the loop; do not spawn a task.
-  - The overlay already lets higher priority win. Confirm that `priority: 0` never overrides a visible reminder bubble, and add that rule to the bubble queue if it does.
+  - The overlay has **no** priority handling today: `main.ts` just replaces the bubble. Add a per-pal `bubblePriority`. While `now < bubbleUntil`, drop any incoming event with a lower priority than the visible bubble.
 
-- [ ] **Step 1: Write the failing test.** Extend `bubble.test.ts` or `state_machine.test.ts`, whichever owns priority, with `low_priority_social_does_not_replace_alert`.
-- [ ] **Step 2: Run** `npm test`. Expected: FAIL, or PASS if the rule already holds, in which case keep the test.
+- [ ] **Step 1: Write the failing test.** Add a pure `shouldShow(visiblePriority: number | null, visibleUntil: number, incoming: number, now: number): boolean` to `src/overlay/bubble.ts`. Test it with `low_priority_social_does_not_replace_alert` in `bubble.test.ts`:
+  - visible priority 2 until 5000, incoming 0 at 1000: `false`
+  - same, at 6000: `true`
+  - incoming 3 at 1000: `true`
+- [ ] **Step 2: Run** `npm test`. Expected: FAIL.
 - [ ] **Step 3: Implement the loop.**
   - Each tick, after reminders, build `SocialPal`s from `hit_regions` joined with the DB `monitor_id` by `id`. Use `user_active = !idle`.
   - Every emitted reminder calls `social.note_reminder(id)` and `social.preempt(id)`.
