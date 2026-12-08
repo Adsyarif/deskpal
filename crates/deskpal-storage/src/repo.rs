@@ -531,7 +531,7 @@ pub fn list_packs(conn: &Connection) -> Result<Vec<PackRow>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn delete_pack(conn: &Connection, id: &str) -> Result<()> {
+pub fn ensure_pack_unused(conn: &Connection, id: &str) -> Result<()> {
     // pack_id has no FK (the built-in pack is not a row), so check explicitly.
     let used: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM character_instances WHERE pack_id = ?1)",
@@ -541,6 +541,11 @@ pub fn delete_pack(conn: &Connection, id: &str) -> Result<()> {
     if used {
         return Err(StorageError::Constraint("pack in use".into()));
     }
+    Ok(())
+}
+
+pub fn delete_pack(conn: &Connection, id: &str) -> Result<()> {
+    ensure_pack_unused(conn, id)?;
     match conn.execute("DELETE FROM character_packs WHERE id = ?1", [id])? {
         0 => Err(not_found("pack", id)),
         _ => Ok(()),

@@ -119,6 +119,12 @@ fn config_path(app: &AppHandle) -> tauri::Result<PathBuf> {
 fn apply(app: &AppHandle, cfg: &HotkeyConfig) -> HotkeysView {
     let state = app.state::<HotkeyState>();
     let _guard = lock(&state.apply_lock);
+    apply_locked(app, cfg)
+}
+
+/// `apply` body; the caller must hold `apply_lock`.
+fn apply_locked(app: &AppHandle, cfg: &HotkeyConfig) -> HotkeysView {
+    let state = app.state::<HotkeyState>();
     let status = register_all(cfg, &mut GlobalShortcutRegistrar(app));
     let actions = status
         .iter()
@@ -148,6 +154,7 @@ pub fn init(app: &AppHandle) {
     let view = apply(app, &load_config(text.as_deref()));
     let handle = app.clone();
     // A fixed delay is simpler than an overlay-ready handshake; the overlay loads in well under 3 s.
+    // shortcut: fixed 3s delay before conflict bubble, replace with overlay-ready signal if bubbles get missed
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(3)).await;
         announce_conflicts(&handle, &view);
@@ -219,12 +226,15 @@ pub fn save(app: &AppHandle, bindings: BTreeMap<String, String>) -> Result<Hotke
         ..HotkeyConfig::default()
     };
     let path = config_path(app).map_err(|e| e.to_string())?;
+    // Hold the lock across write and registration so concurrent saves cannot interleave.
+    let state = app.state::<HotkeyState>();
+    let _guard = lock(&state.apply_lock);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     crate::ipc::write_atomic(&path, &text).map_err(|e| e.to_string())?;
-    Ok(apply(app, &cfg))
+    Ok(apply_locked(app, &cfg))
 }
 
 #[cfg(test)]

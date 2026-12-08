@@ -100,8 +100,8 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     }
     let dest = packs_dir.join(&m.id);
     let exists = db.read(|c| Ok(repo::list_packs(c)?.iter().any(|p| p.id == m.id)))?;
-    // The rename below fails on an existing target anyway; this gives a clean Conflict first.
-    if m.id == BUILTIN_ID || exists || dest.exists() {
+    // A dir without a row is an orphan (e.g. after a backup restore); it is replaced below.
+    if m.id == BUILTIN_ID || exists {
         return Err(StorageError::Conflict(format!(
             "pack '{}' already exists",
             m.id
@@ -169,6 +169,9 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
         has_voice: m.capabilities.has_voice,
         installed_at: deskpal_core::validation::now_utc(),
     };
+    if dest.exists() {
+        fs::remove_dir_all(&dest)?;
+    }
     fs::rename(&stage.path, &dest)?;
     stage.armed = false;
     if let Err(e) = db.write(|c| repo::insert_pack(c, &row)) {
@@ -181,16 +184,27 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     })
 }
 
-/// Deletes the row first (surfaces `constraint` when in use), then the directory.
+/// Checks use, deletes the directory, then the row, so a failed dir removal leaves no orphan.
+/// A dir without a row (e.g. after a backup restore) is removed too.
 pub fn remove_pack(db: &Db, packs_dir: &Path, id: &str) -> Result<()> {
     if !is_plain_name(id) {
         return Err(StorageError::NotFound(format!("pack '{id}'")));
     }
-    db.write(|c| repo::delete_pack(c, id))?;
-    match fs::remove_dir_all(packs_dir.join(id)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    // Inside the write lock so a concurrent pack assignment cannot race the in-use check.
+    db.write(|c| {
+        repo::ensure_pack_unused(c, id)?;
+        let has_row = repo::list_packs(c)?.iter().any(|p| p.id == id);
+        let dir_existed = match fs::remove_dir_all(packs_dir.join(id)) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
+        };
+        match (has_row, dir_existed) {
+            (true, _) => repo::delete_pack(c, id),
+            (false, true) => Ok(()),
+            (false, false) => Err(StorageError::NotFound(format!("pack '{id}'"))),
+        }
+    })
 }
 
 /// Safe single-component name with an allowed extension.
@@ -225,6 +239,7 @@ fn check_wav(path: &Path) -> std::result::Result<(), String> {
     }
     let ms = wav_duration_ms(&bytes).ok_or("not a canonical PCM WAV")?;
     // The duration comes from the header, so the declared data must really be there.
+    // Safe: wav_duration_ms returned Some, so bytes.len() >= 44.
     let declared = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
     if declared > bytes.len() - 44 {
         return Err("header data size exceeds file".into());

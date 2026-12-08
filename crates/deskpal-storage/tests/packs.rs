@@ -318,3 +318,40 @@ fn import_case_mismatch_sprite_rejected() {
     ));
     no_staging(&packs);
 }
+
+#[test]
+fn import_replaces_orphan_dir() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    std::fs::create_dir_all(packs.join("my_pal")).unwrap();
+    std::fs::write(packs.join("my_pal/junk.txt"), b"x").unwrap();
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", manifest("my_pal", |_| {})),
+            ("sheet.png", png(512, 896)),
+        ],
+    );
+    import_pack(&db, &packs, &z).unwrap();
+    assert!(!packs.join("my_pal/junk.txt").exists());
+    assert!(packs.join("my_pal/manifest.json").exists());
+    assert_eq!(packs_count(&db), 1);
+}
+
+#[test]
+fn remove_pack_orphan_dir_removed() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    std::fs::create_dir_all(packs.join("my_pal")).unwrap();
+    remove_pack(&db, &packs, "my_pal").unwrap();
+    assert!(!packs.join("my_pal").exists());
+    let e = remove_pack(&db, &packs, "my_pal").unwrap_err();
+    assert!(matches!(e, StorageError::NotFound(_)), "{e:?}");
+}
+
+#[test]
+fn remove_pack_invalid_id_not_found() {
+    let (d, db) = setup();
+    let e = remove_pack(&db, &d.path().join("packs"), "../x").unwrap_err();
+    assert!(matches!(e, StorageError::NotFound(_)), "{e:?}");
+}

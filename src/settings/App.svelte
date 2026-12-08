@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
   import Backup from "./Backup.svelte";
@@ -83,7 +84,12 @@
       lastEvent = JSON.stringify(e.payload);
       if (e.payload.type === "setting_changed") refresh();
     });
-    return () => void unlisten.then((f) => f());
+    // Tray "hotkey conflict" item jumps straight to the Hotkeys tab.
+    const unlistenTab = listen<"hotkeys">("settings-tab", (e) => (tab = e.payload));
+    return () => {
+      void unlisten.then((f) => f());
+      void unlistenTab.then((f) => f());
+    };
   });
 </script>
 

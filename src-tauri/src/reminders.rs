@@ -70,6 +70,11 @@ pub async fn run(app: AppHandle) {
             .as_deref()
             .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
             .map(|d| d.with_timezone(&Utc));
+        let snoozed = snooze_until.is_some_and(|t| t > now);
+        let social_ok = !idle && !settings.reminders_paused && !snoozed;
+        if !social_ok {
+            pending = None;
+        }
         let local = Local::now();
         let specs: HashMap<&str, RoleSpec> = roles
             .iter()
@@ -122,7 +127,7 @@ pub async fn run(app: AppHandle) {
             }
         }
 
-        if !idle
+        if social_ok
             && pending
                 .as_ref()
                 .is_some_and(|(at, _, _)| Instant::now() >= *at)
@@ -150,7 +155,7 @@ pub async fn run(app: AppHandle) {
                 })
                 .collect()
         };
-        if let Some(it) = social.evaluate(&pals, !idle, now) {
+        if let Some(it) = social.evaluate(&pals, social_ok, now) {
             tracing::info!(a = %it.a, b = %it.b, "social chat");
             emit(&app, Some(it.a.clone()), "talk", it.line_a, 0);
             pending = Some((

@@ -485,7 +485,7 @@ pub async fn import_pack(app: AppHandle, path: String) -> IpcResult<ImportResult
 /// Fails with `constraint` while any character uses the pack.
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_pack(state: State<'_, AppState>, id: String) -> IpcResult<()> {
+pub async fn delete_pack(app: AppHandle, id: String) -> IpcResult<()> {
     if id == BUILTIN_PACK {
         return Err(ValidationError {
             field: "id".into(),
@@ -493,8 +493,16 @@ pub async fn delete_pack(state: State<'_, AppState>, id: String) -> IpcResult<()
         }
         .into());
     }
-    deskpal_storage::packs::remove_pack(&state.db, &state.packs_dir, &id)?;
-    state.bus.publish(DomainEvent::PackChanged { id });
+    let (handle, pid) = (app.clone(), id.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        deskpal_storage::packs::remove_pack(&state.db, &state.packs_dir, &pid)
+    })
+    .await
+    .map_err(|e| internal_msg(&format!("Pack delete task failed: {e}")))??;
+    app.state::<AppState>()
+        .bus
+        .publish(DomainEvent::PackChanged { id });
     Ok(())
 }
 

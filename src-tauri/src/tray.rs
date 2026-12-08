@@ -6,7 +6,7 @@ use deskpal_storage::repo;
 use serde_json::Value;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::hotkeys::HotkeyState;
 use crate::ipc::WindowKind;
@@ -33,7 +33,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 set_snooze(app, mins)
             }
             "board" => open_board(app),
-            "settings" | "hotkey_conflict" => windows::open(app, WindowKind::Settings),
+            "settings" => windows::open(app, WindowKind::Settings),
+            // "main" lives for the whole app, so its listener is already up.
+            "hotkey_conflict" => windows::open(app, WindowKind::Settings)
+                .and_then(|()| app.emit_to("main", "settings-tab", "hotkeys")),
             "quit" => {
                 app.exit(0);
                 Ok(())
