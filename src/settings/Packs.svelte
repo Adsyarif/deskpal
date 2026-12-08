@@ -3,6 +3,10 @@
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import { commands, events, type CharacterInstance, type PackInfo } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t } from "../shared/i18n";
+
+  const loc = createLocale();
 
   let packs = $state<PackInfo[]>([]);
   let chars = $state<CharacterInstance[]>([]);
@@ -44,18 +48,18 @@
 
   const doImport = () =>
     act(async () => {
-      const path = await open({ multiple: false, filters: [{ name: "Character pack", extensions: ["zip"] }] });
+      const path = await open({ multiple: false, filters: [{ name: t(loc.current, "packs.filter_name"), extensions: ["zip"] }] });
       if (typeof path !== "string") return null;
       const r = await commands.importPack(path);
       warnings = r.warnings;
-      return `Installed "${r.pack.name}".`;
+      return t(loc.current, "packs.installed", { name: r.pack.name });
     });
 
   const doDelete = (p: PackInfo) =>
     act(async () => {
-      if (!(await ask(`Delete pack "${p.name}"?`, { kind: "warning" }))) return null;
+      if (!(await ask(t(loc.current, "packs.confirm_delete", { name: p.name }), { kind: "warning" }))) return null;
       await commands.deletePack(p.id);
-      return "Pack deleted.";
+      return t(loc.current, "packs.deleted");
     });
 
   const setPack = (c: CharacterInstance, select: HTMLSelectElement) =>
@@ -85,18 +89,18 @@
     });
 
   const testSound = (c: CharacterInstance) =>
-    act(async () => ((await commands.playTestSound(c.id)) ? null : "No sound (muted or no device)"));
+    act(async () => ((await commands.playTestSound(c.id)) ? null : t(loc.current, "packs.no_sound")));
 
   const addCharacter = () =>
     act(async () => {
       await commands.createCharacter("pal_classic");
-      return "Character added.";
+      return t(loc.current, "packs.character_added");
     });
 </script>
 
 <section>
-  <h2>Character packs</h2>
-  <p><button disabled={busy} onclick={doImport}>Import…</button></p>
+  <h2>{t(loc.current, "packs.heading")}</h2>
+  <p><button disabled={busy} onclick={doImport}>{t(loc.current, "packs.import")}</button></p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if info}<p role="status">{info}</p>{/if}
   {#if warnings.length}
@@ -106,22 +110,22 @@
   {/if}
 
   <table>
-    <thead><tr><th>Name</th><th>Id</th><th>Voice</th><th></th></tr></thead>
+    <thead><tr><th>{t(loc.current, "packs.col.name")}</th><th>{t(loc.current, "packs.col.id")}</th><th>{t(loc.current, "packs.col.voice")}</th><th></th></tr></thead>
     <tbody>
       {#each packs as p (p.id)}
         <tr>
-          <td>{p.name}{p.builtin ? " (built-in)" : ""}</td>
+          <td>{p.name}{p.builtin ? t(loc.current, "packs.builtin") : ""}</td>
           <td>{p.id}</td>
-          <td>{p.has_voice ? "yes" : "no"}</td>
+          <td>{t(loc.current, p.has_voice ? "packs.yes" : "packs.no")}</td>
           <td>
-            {#if !p.builtin}<button disabled={busy} onclick={() => doDelete(p)}>Delete</button>{/if}
+            {#if !p.builtin}<button disabled={busy} onclick={() => doDelete(p)}>{t(loc.current, "packs.delete")}</button>{/if}
           </td>
         </tr>
       {/each}
     </tbody>
   </table>
 
-  <h2>Characters</h2>
+  <h2>{t(loc.current, "packs.characters")}</h2>
   <ul>
     {#each chars as c (c.id)}
       <li>
@@ -134,19 +138,19 @@
           >
             {#each packs as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
             {#if !packs.some((p) => p.id === c.pack_id)}
-              <option value={c.pack_id}>{c.pack_id} (missing)</option>
+              <option value={c.pack_id}>{t(loc.current, "packs.missing", { id: c.pack_id })}</option>
             {/if}
           </select>
         </label>
         <label>
-          Volume
+          {t(loc.current, "packs.volume")}
           <input type="range" min="0" max="1" step="0.05" disabled={busy} value={c.volume} onchange={(e) => setVolume(c, Number(e.currentTarget.value))} />
         </label>
-        <button disabled={busy} onclick={() => testSound(c)}>Test sound</button>
+        <button disabled={busy} onclick={() => testSound(c)}>{t(loc.current, "packs.test_sound")}</button>
       </li>
     {/each}
   </ul>
-  <p><button disabled={busy} onclick={addCharacter}>Add character</button></p>
+  <p><button disabled={busy} onclick={addCharacter}>{t(loc.current, "packs.add_character")}</button></p>
 </section>
 
 <style>

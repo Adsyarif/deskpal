@@ -1,6 +1,7 @@
 //! System tray: boss key, mute, pause reminders, open windows, quit.
 
-use deskpal_core::models::Settings;
+use deskpal_core::i18n;
+use deskpal_core::models::{Locale, Settings};
 use deskpal_core::DomainEvent;
 use deskpal_storage::repo;
 use serde_json::Value;
@@ -63,30 +64,32 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .get_webview_window(OVERLAY)
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(true);
-    let toggle_text = if visible {
-        "Hide characters"
-    } else {
-        "Show characters"
+    let labels = tray_labels(settings.locale, visible);
+    let l = |id: &str| {
+        labels
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map_or("?", |(_, t)| *t)
     };
     let snooze = Submenu::with_items(
         app,
-        "Snooze reminders",
+        l("snooze"),
         true,
         &[
-            &MenuItem::with_id(app, "snooze_30", "30 minutes", true, None::<&str>)?,
-            &MenuItem::with_id(app, "snooze_60", "1 hour", true, None::<&str>)?,
-            &MenuItem::with_id(app, "snooze_120", "2 hours", true, None::<&str>)?,
-            &MenuItem::with_id(app, "snooze_off", "Resume now", true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_30", l("snooze_30"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_60", l("snooze_60"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_120", l("snooze_120"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "snooze_off", l("snooze_off"), true, None::<&str>)?,
         ],
     )?;
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "toggle", toggle_text, true, None::<&str>)?,
+            &MenuItem::with_id(app, "toggle", l("toggle"), true, None::<&str>)?,
             &CheckMenuItem::with_id(
                 app,
                 "mute",
-                "Mute",
+                l("mute"),
                 true,
                 settings.global_mute,
                 None::<&str>,
@@ -94,17 +97,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &CheckMenuItem::with_id(
                 app,
                 "pause",
-                "Pause reminders",
+                l("pause"),
                 true,
                 settings.reminders_paused,
                 None::<&str>,
             )?,
             &snooze,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "board", "Open board", true, None::<&str>)?,
-            &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
+            &MenuItem::with_id(app, "board", l("board"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", l("settings"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "quit", "Quit DeskPal", true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", l("quit"), true, None::<&str>)?,
         ],
     )?;
     let conflict = app
@@ -114,12 +117,31 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.prepend(&MenuItem::with_id(
             app,
             "hotkey_conflict",
-            "Hotkey conflict — open settings",
+            l("hotkey_conflict"),
             true,
             None::<&str>,
         )?)?;
     }
     Ok(menu)
+}
+
+/// Menu item id -> localized label. Pure so it can be unit-tested.
+fn tray_labels(locale: Locale, visible: bool) -> Vec<(&'static str, &'static str)> {
+    let t = |k| i18n::text(locale, k);
+    vec![
+        ("toggle", t(if visible { "tray.hide" } else { "tray.show" })),
+        ("mute", t("tray.mute")),
+        ("pause", t("tray.pause")),
+        ("snooze", t("tray.snooze")),
+        ("snooze_30", t("tray.snooze_30")),
+        ("snooze_60", t("tray.snooze_60")),
+        ("snooze_120", t("tray.snooze_120")),
+        ("snooze_off", t("tray.snooze_off")),
+        ("board", t("tray.open_board")),
+        ("settings", t("tray.open_settings")),
+        ("hotkey_conflict", t("tray.hotkey_conflict")),
+        ("quit", t("tray.quit")),
+    ]
 }
 
 /// Rebuilds the tray menu so labels, check marks and the conflict item match current state.
@@ -193,4 +215,24 @@ fn set_snooze(app: &AppHandle, mins: Option<i64>) -> tauri::Result<()> {
         Err(e) => tracing::error!(error = %e, "failed to set snooze"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_labels_follow_locale() {
+        let get = |loc, vis, id: &str| {
+            tray_labels(loc, vis)
+                .into_iter()
+                .find(|(i, _)| *i == id)
+                .unwrap()
+                .1
+        };
+        assert_eq!(get(Locale::En, true, "toggle"), "Hide characters");
+        assert_eq!(get(Locale::En, false, "toggle"), "Show characters");
+        assert_eq!(get(Locale::Id, true, "quit"), "Keluar dari DeskPal");
+        assert!(tray_labels(Locale::Id, true).iter().all(|(_, t)| *t != "?"));
+    }
 }

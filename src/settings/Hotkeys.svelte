@@ -2,12 +2,16 @@
   import { onMount } from "svelte";
   import { commands, type HotkeysView_Serialize } from "../shared/bindings";
   import { describeError, isIpcError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t } from "../shared/i18n";
 
-  const LABELS: Record<string, string> = {
-    toggle_overlays: "Show / hide characters",
-    open_board: "Open board",
-    snooze_30: "Snooze 30 minutes",
-  };
+  const loc = createLocale();
+
+  const LABELS = {
+    toggle_overlays: "hotkeys.toggle_overlays",
+    open_board: "hotkeys.open_board",
+    snooze_30: "hotkeys.snooze_30",
+  } as const;
 
   let view = $state<HotkeysView_Serialize | null>(null);
   let draft = $state<Record<string, string>>({});
@@ -36,7 +40,7 @@
     fieldErrors = {};
     try {
       load(await commands.setHotkeys(draft));
-      info = "Saved.";
+      info = t(loc.current, "hotkeys.saved");
     } catch (e) {
       if (isIpcError(e) && e.field && e.field in LABELS) fieldErrors = { [e.field]: e.message };
       else error = describeError(e);
@@ -47,35 +51,35 @@
 </script>
 
 <section>
-  <h2>Hotkeys</h2>
+  <h2>{t(loc.current, "hotkeys.heading")}</h2>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if view}
     <table>
       <tbody>
-        {#each Object.keys(LABELS) as action (action)}
+        {#each (Object.keys(LABELS) as (keyof typeof LABELS)[]) as action (action)}
           {@const s = view.status[action]}
           <tr>
-            <td><label for="hk-{action}">{LABELS[action]}</label></td>
+            <td><label for="hk-{action}">{t(loc.current, LABELS[action])}</label></td>
             <td>
               <input id="hk-{action}" bind:value={draft[action]} aria-invalid={!!fieldErrors[action]} />
               {#if fieldErrors[action]}<div class="error" role="alert">{fieldErrors[action]}</div>{/if}
             </td>
             <td>
-              {#if s?.kind === "registered"}<span class="chip ok">Registered</span>
-              {:else if s?.kind === "conflict"}<span class="chip warn">Conflict</span>
-              {:else if s?.kind === "invalid"}<span class="chip bad" title={s.message}>Invalid</span>{/if}
+              {#if s?.kind === "registered"}<span class="chip ok">{t(loc.current, "hotkeys.registered")}</span>
+              {:else if s?.kind === "conflict"}<span class="chip warn">{t(loc.current, "hotkeys.conflict")}</span>
+              {:else if s?.kind === "invalid"}<span class="chip bad" title={s.message}>{t(loc.current, "hotkeys.invalid")}</span>{/if}
             </td>
             <td>
               {#if s?.kind === "conflict" && s.suggested_fallback}
                 {@const fb = s.suggested_fallback}
-                <button onclick={() => (draft[action] = fb)}>Use {fb}</button>
+                <button onclick={() => (draft[action] = fb)}>{t(loc.current, "hotkeys.use", { key: fb })}</button>
               {/if}
             </td>
           </tr>
         {/each}
       </tbody>
     </table>
-    <button onclick={save} disabled={busy}>Save</button>
+    <button onclick={save} disabled={busy}>{t(loc.current, "hotkeys.save")}</button>
     {#if info}<span class="muted">{info}</span>{/if}
   {/if}
 </section>

@@ -247,8 +247,10 @@ mod tests {
     }
     impl Output for Fake {
         fn play(&mut self, s: &ResolvedSound, _v: f32) -> Result<Box<dyn Playing>, String> {
+            // read `fail` before logging: the test flips it right after seeing the log entry
+            let fail = self.fail.load(Ordering::SeqCst);
             self.log.lock().unwrap().push(format!("{s:?}"));
-            if self.fail.load(Ordering::SeqCst) {
+            if fail {
                 return Err("corrupt".into());
             }
             Ok(Box::new(FakePlaying(self.done.clone())))

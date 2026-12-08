@@ -3,6 +3,11 @@
   import { ask, open, save } from "@tauri-apps/plugin-dialog";
   import { commands, type BackupHistoryRow } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { createLocale } from "../shared/locale.svelte";
+  import { t } from "../shared/i18n";
+
+
+  const loc = createLocale();
 
   let history = $state<BackupHistoryRow[]>([]);
   let error = $state("");
@@ -40,37 +45,37 @@
 
   const doExport = () =>
     act(async () => {
-      const path = await save({ defaultPath: defaultName(), filters: [{ name: "DeskPal backup", extensions: ["zip"] }] });
+      const path = await save({ defaultPath: defaultName(), filters: [{ name: t(loc.current, "backup.filter_name"), extensions: ["zip"] }] });
       if (!path) return null;
       await commands.exportBackup(path);
-      return "Backup exported.";
+      return t(loc.current, "backup.exported");
     });
 
   const doImport = () =>
     act(async () => {
-      const path = await open({ multiple: false, filters: [{ name: "DeskPal backup", extensions: ["zip"] }] });
+      const path = await open({ multiple: false, filters: [{ name: t(loc.current, "backup.filter_name"), extensions: ["zip"] }] });
       if (typeof path !== "string") return null;
-      if (!(await ask("This replaces all current data. Continue?", { kind: "warning" }))) return null;
+      if (!(await ask(t(loc.current, "backup.confirm_replace"), { kind: "warning" }))) return null;
       await commands.importBackup(path);
-      return "Backup imported.";
+      return t(loc.current, "backup.imported");
     });
 </script>
 
 <section>
-  <h2>Backup</h2>
+  <h2>{t(loc.current, "backup.heading")}</h2>
   <p>
-    <button disabled={busy} onclick={doExport}>Export backup</button>
-    <button disabled={busy} onclick={doImport}>Import backup</button>
+    <button disabled={busy} onclick={doExport}>{t(loc.current, "backup.export")}</button>
+    <button disabled={busy} onclick={doImport}>{t(loc.current, "backup.import")}</button>
   </p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if info}<p role="status">{info}</p>{/if}
 
   <table>
-    <thead><tr><th>When</th><th>Kind</th><th>File</th><th>Status</th><th>Error</th></tr></thead>
+    <thead><tr><th>{t(loc.current, "backup.col.when")}</th><th>{t(loc.current, "backup.col.kind")}</th><th>{t(loc.current, "backup.col.file")}</th><th>{t(loc.current, "backup.col.status")}</th><th>{t(loc.current, "backup.col.error")}</th></tr></thead>
     <tbody>
       {#each history as h, i (i)}
         <tr>
-          <td>{new Date(h.created_at).toLocaleString()}</td>
+          <td>{new Date(h.created_at).toLocaleString(loc.current === "id" ? "id-ID" : "en-US")}</td>
           <td>{h.kind}</td>
           <td>{h.file_name}</td>
           <td>{h.status}</td>
