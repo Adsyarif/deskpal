@@ -48,6 +48,21 @@ impl Db {
         &self.path
     }
 
+    /// Closes both connections (so the file handles are released), runs `f` on the db path,
+    /// then reopens and migrates. Reopens even when `f` fails. Lock order: writer, then reader.
+    pub fn swap_file(&self, f: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+        let mut w = lock(&self.writer);
+        let mut r = lock(&self.reader);
+        *w = Connection::open_in_memory()?;
+        *r = Connection::open_in_memory()?;
+        let result = f(&self.path);
+        let mut nw = open_connection(&self.path)?;
+        migrations::run(&mut nw)?;
+        *r = open_connection(&self.path)?;
+        *w = nw;
+        result
+    }
+
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         f(&mut lock(&self.writer))
     }
