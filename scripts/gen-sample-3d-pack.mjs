@@ -1,7 +1,7 @@
 // Generates samples/box_buddy/{manifest.json,box_buddy.glb} and samples/box_buddy.zip.
 // No dependencies: the GLB and the zip (stored entries) are written by hand. Needs Node >= 22.2 for zlib.crc32.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 
 const f32 = (a) => Buffer.from(new Float32Array(a).buffer);
 const u16 = (a) => Buffer.from(new Uint16Array(a).buffer);
@@ -26,7 +26,28 @@ for (let i = 0; i < n; i++) {
 const happyT = [0, 0.25, 0.5, 0.75, 1];
 const happyS = [1, 1, 1, 1.1, 0.85, 1.1, 1, 1, 1, 1.1, 0.85, 1.1, 1, 1, 1];
 
-const parts = [f32(pos), f32(col), u16(idx), f32(idleT), f32(idleR), f32(happyT), f32(happyS)].map((b) => pad4(b));
+// 2x2 RGBA PNG (zlib-deflated, filter 0), embedded as an image so QA exercises the texture path.
+const png = (() => {
+  const ck = (t, d) => {
+    const h = Buffer.alloc(8), c = Buffer.alloc(4);
+    h.writeUInt32BE(d.length, 0);
+    h.write(t, 4, "ascii");
+    c.writeUInt32BE(crc32(Buffer.concat([h.subarray(4), d])), 0);
+    return Buffer.concat([h, d, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(2, 0);
+  ihdr.writeUInt32BE(2, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const px = [255,255,255,255, 200,220,255,255, 200,220,255,255, 255,255,255,255];
+  const raw = Buffer.concat([0, 1].map((r) => Buffer.from([0, ...px.slice(r * 8, r * 8 + 8)])));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ck("IHDR", ihdr), ck("IDAT", deflateSync(raw)), ck("IEND", Buffer.alloc(0))]);
+})();
+const uv = [];
+for (let i = 0; i < 8; i++) uv.push(i & 1, (i >> 1) & 1);
+
+const parts = [f32(pos), f32(col), u16(idx), f32(idleT), f32(idleR), f32(happyT), f32(happyS), f32(uv), png].map((b) => pad4(b));
 const bufferViews = [];
 let off = 0;
 for (const p of parts) {
@@ -36,6 +57,8 @@ for (const p of parts) {
 bufferViews[0].target = bufferViews[1].target = 34962;
 bufferViews[2].target = 34963;
 bufferViews[2].byteLength = idx.length * 2;
+bufferViews[7].target = 34962;
+bufferViews[8].byteLength = png.length;
 
 const acc = (bufferView, componentType, count, type, extra = {}) => ({ bufferView, componentType, count, type, ...extra });
 const gltf = {
@@ -43,7 +66,7 @@ const gltf = {
   scene: 0,
   scenes: [{ nodes: [0] }],
   nodes: [{ name: "Box", mesh: 0 }],
-  meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 1 }, indices: 2 }] }],
+  meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 1, TEXCOORD_0: 7 }, indices: 2, material: 0 }] }],
   accessors: [
     acc(0, 5126, 8, "VEC3", { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] }),
     acc(1, 5126, 8, "VEC3"),
@@ -52,7 +75,11 @@ const gltf = {
     acc(4, 5126, n, "VEC4"),
     acc(5, 5126, 5, "SCALAR", { min: [0], max: [1] }),
     acc(6, 5126, 5, "VEC3"),
+    acc(7, 5126, 8, "VEC2"),
   ],
+  images: [{ bufferView: 8, mimeType: "image/png" }],
+  textures: [{ source: 0 }],
+  materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 } }],
   animations: [
     { name: "Idle", samplers: [{ input: 3, output: 4, interpolation: "LINEAR" }], channels: [{ sampler: 0, target: { node: 0, path: "rotation" } }] },
     { name: "Happy", samplers: [{ input: 5, output: 6, interpolation: "LINEAR" }], channels: [{ sampler: 0, target: { node: 0, path: "scale" } }] },

@@ -261,6 +261,22 @@ pub fn glb_info(bytes: &[u8]) -> Option<GlbInfo> {
         return None;
     }
     let accessors = list("accessors");
+    let mut total = 0u64;
+    for a in accessors {
+        if a.get("bufferView").is_none() && a.get("sparse").is_none() {
+            return None;
+        }
+        total = total.checked_add(a.get("count")?.as_u64()?)?;
+    }
+    if total > MAX_MODEL_VERTICES.checked_mul(8)? {
+        return None;
+    }
+    let count_of = |idx: &serde_json::Value| -> Option<u64> {
+        accessors
+            .get(usize::try_from(idx.as_u64()?).ok()?)?
+            .get("count")?
+            .as_u64()
+    };
     let mut vertices = 0u64;
     for prim in list("meshes").iter().flat_map(|m| {
         m.get("primitives")
@@ -268,12 +284,17 @@ pub fn glb_info(bytes: &[u8]) -> Option<GlbInfo> {
             .into_iter()
             .flatten()
     }) {
-        if let Some(idx) = prim.pointer("/attributes/POSITION") {
-            let count = accessors
-                .get(idx.as_u64()? as usize)?
-                .get("count")?
-                .as_u64()?;
-            vertices = vertices.checked_add(count)?;
+        let targets = prim
+            .get("targets")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten();
+        let positions = prim
+            .pointer("/attributes/POSITION")
+            .into_iter()
+            .chain(targets.filter_map(|t| t.get("POSITION")));
+        for idx in positions {
+            vertices = vertices.checked_add(count_of(idx)?)?;
         }
     }
     Some(GlbInfo {
@@ -394,7 +415,7 @@ mod tests {
     #[test]
     fn glb_info_reads_counts() {
         let b = glb(
-            r#"{"asset":{"version":"2.0"},"accessors":[{"count":10},{"count":20}],
+            r#"{"asset":{"version":"2.0"},"accessors":[{"count":10,"bufferView":0},{"count":20,"bufferView":0}],
             "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},{"primitives":[{"attributes":{"POSITION":1}}]}],
             "images":[{"uri":"data:image/png;base64,AA=="}]}"#,
         );
@@ -405,6 +426,29 @@ mod tests {
                 images: 1
             })
         );
+    }
+
+    #[test]
+    fn glb_info_counts_morph_targets() {
+        let b = glb(
+            r#"{"accessors":[{"count":10,"bufferView":0},{"count":10,"bufferView":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}]}]}"#,
+        );
+        assert_eq!(glb_info(&b).map(|i| i.vertices), Some(20));
+    }
+
+    #[test]
+    fn glb_info_rejects_huge_total_accessor_count() {
+        let b = glb(r#"{"accessors":[{"count":10000000,"bufferView":0}]}"#);
+        assert_eq!(glb_info(&b), None);
+    }
+
+    #[test]
+    fn glb_info_rejects_accessor_without_buffer_view() {
+        let b = glb(r#"{"accessors":[{"count":10}]}"#);
+        assert_eq!(glb_info(&b), None);
+        let b = glb(r#"{"accessors":[{"count":10,"sparse":{}}]}"#);
+        assert!(glb_info(&b).is_some());
     }
 
     #[test]

@@ -106,6 +106,7 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
         const clip = name ? THREE.AnimationClip.findByName(gltf.animations, name) : null;
         const prev = action;
         action = clip ? mixer.clipAction(clip) : null;
+        if (action && action === prev) return; // same clip: keep playing, no pop
         if (action) {
           // loop comes from the state that owns the resolved clip (fallback/idle may differ from the requested one)
           const owner = [next, manifest.fallback_state, "idle" as const].find((st) => manifest.states[st]?.clip === name);
@@ -117,7 +118,7 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
         } else prev?.fadeOut(0.2);
       },
       draw(now) {
-        const dt = last ? (now - last) / 1000 : 0;
+        const dt = last ? Math.min((now - last) / 1000, 0.1) : 0; // clamp: spring bones explode after throttling
         last = now;
         mixer.update(dt);
         if (vrm) {
