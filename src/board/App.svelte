@@ -210,25 +210,24 @@
 </main>
 
 <style>
-  :global(body) { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f3f1ec; }
-  header { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 16px; background: #fff; border-bottom: 1px solid #ddd; position: sticky; top: 0; z-index: 10; }
+  header { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
   form { display: flex; gap: 8px; align-items: center; }
   form input:first-child { width: 240px; }
   .swatches { display: flex; gap: 4px; }
   .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
-  .swatch.sel { border-color: #333; }
+  .swatch.sel { border-color: var(--text); }
   main { position: relative; min-height: calc(100vh - 60px); }
-  .card { position: absolute; left: 0; top: 0; width: 200px; min-height: 150px; padding: 10px; box-sizing: border-box; box-shadow: 0 2px 6px rgba(0,0,0,.18); cursor: grab; touch-action: none; display: flex; flex-direction: column; }
-  .card.lifted { cursor: grabbing; box-shadow: 0 8px 20px rgba(0,0,0,.3); z-index: 5; }
+  .card { position: absolute; left: 0; top: 0; width: 200px; min-height: 150px; padding: 10px; box-sizing: border-box; box-shadow: var(--shadow); border-radius: var(--radius); color: #1f2328; cursor: grab; touch-action: none; display: flex; flex-direction: column; }
+  .card.lifted { cursor: grabbing; box-shadow: var(--shadow-lg); z-index: 5; }
   .card.done { opacity: 0.55; }
   .card.done h3 { text-decoration: line-through; }
   h3 { margin: 0 0 6px; font-size: 15px; word-break: break-word; }
-  textarea { flex: 1; min-height: 60px; background: transparent; border: none; resize: none; font: inherit; font-size: 13px; }
+  textarea { flex: 1; min-height: 60px; background: transparent; border: none; color: inherit; resize: none; font: inherit; font-size: 13px; }
   .tools { display: flex; gap: 8px; align-items: center; }
-  .tags { font-size: 12px; background: rgba(255,255,255,.5); border: none; margin-bottom: 4px; }
+  .tags { font-size: 12px; background: rgba(255,255,255,.5); border: none; color: inherit; min-height: 0; padding: 2px 4px; margin-bottom: 4px; }
   footer { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
   .overdue { color: #8c1d18; font-weight: 600; }
   .soon { color: #7a4500; font-weight: 600; }
-  .error { color: #b3261e; margin: 8px 16px; }
-  .empty { padding: 24px; color: #595959; }
+  .error { color: var(--danger); margin: 8px 16px; }
+  .empty { padding: var(--space-6); color: var(--text-muted); }
 </style>

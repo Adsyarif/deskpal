@@ -133,18 +133,16 @@
 </main>
 
 <style>
-  :global(body) { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f6fbff; color: #1d2b36; }
   main { padding: 24px 32px; display: flex; flex-direction: column; gap: 12px; }
   h1 { margin: 0; font-size: 22px; }
-  .progress { margin: 0; color: #4f5f6b; font-size: 13px; }
+  .progress { margin: 0; color: var(--text-muted); font-size: 13px; }
   label { display: flex; gap: 8px; align-items: center; }
   .opt { align-items: flex-start; margin: 4px 0; }
-  fieldset { border: 1px solid #cfdde8; border-radius: 8px; }
   form { display: flex; gap: 8px; flex-wrap: wrap; }
   form input:first-child { flex: 1; min-width: 200px; }
-  button { align-self: flex-start; padding: 6px 16px; }
-  .link { background: none; border: none; color: #2b6cb0; text-decoration: underline; cursor: pointer; padding: 0; }
-  .hint { color: #4f5f6b; }
-  .hint.ok { color: #23803b; font-weight: 600; }
-  .error { color: #b3261e; }
+  button { align-self: flex-start; }
+  .link { background: none; border: none; color: var(--accent); min-height: 0; text-decoration: underline; cursor: pointer; padding: 0; }
+  .hint { color: var(--text-muted); }
+  .hint.ok { color: var(--success); font-weight: 600; }
+  .error { color: var(--danger); }
 </style>

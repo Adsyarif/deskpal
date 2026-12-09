@@ -86,10 +86,10 @@
 
 <style>
   td { padding: 0.25rem 0.5rem 0.25rem 0; vertical-align: top; }
-  .chip { padding: 0.1rem 0.4rem; border-radius: 999px; font-size: 0.85em; }
-  .ok { background: #d8f0dc; }
-  .warn { background: #fde7b0; }
-  .bad { background: #f6c9cf; }
-  .error { color: #b00020; }
-  .muted { color: #666; margin-left: 0.5rem; }
+  .chip { color: var(--chip-text); padding: 0.1rem 0.4rem; border-radius: 999px; font-size: 0.85em; }
+  .ok { background: var(--chip-ok); }
+  .warn { background: var(--chip-warn); }
+  .bad { background: var(--chip-bad); }
+  .error { color: var(--danger); }
+  .muted { color: var(--text-muted); margin-left: 0.5rem; }
 </style>

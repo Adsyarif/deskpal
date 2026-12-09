@@ -192,15 +192,15 @@
 </main>
 
 <style>
-  :global(body) { font-family: system-ui, sans-serif; margin: 0; background: #faf8f5; color: #222; }
-  main { max-width: 680px; margin: 0 auto; padding: 1rem 1.5rem; }
+  main { max-width: 680px; margin: 0 auto; padding: var(--space-4) var(--space-6); }
   section { margin-top: 1.25rem; }
   label { display: block; margin: 0.35rem 0; }
   ul { padding-left: 1rem; }
   li { margin: 0.3rem 0; }
   .done { opacity: 0.5; text-decoration: line-through; }
   .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; vertical-align: middle; }
-  .error { color: #b00020; }
+  .error { color: var(--danger); }
+  .tabs { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   .active { font-weight: bold; text-decoration: underline; text-underline-offset: 4px; }
-  small { color: #666; margin-left: 0.5rem; }
+  small { color: var(--text-muted); margin-left: 0.5rem; }
 </style>

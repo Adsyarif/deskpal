@@ -155,6 +155,6 @@
 
 <style>
   table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
-  th, td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid #ddd; }
-  .warnings { color: #8a5a00; }
+  th, td { text-align: left; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--border); }
+  .warnings { color: var(--warning); }
 </style>

@@ -1,0 +1,111 @@
+/* Shared design tokens for Settings, Board and Onboarding (not the transparent overlay). */
+:root {
+  color-scheme: light dark;
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --text: #1f2328;
+  --text-muted: #57606a;
+  --border: #d0d7de;
+  --accent: #2563eb;
+  --accent-text: #ffffff;
+  --danger: #b3261e;
+  --warning: #7a4500;
+  --success: #1a7f37;
+  --chip-ok: #d8f0dc;
+  --chip-warn: #fde7b0;
+  --chip-bad: #f6c9cf;
+  --chip-text: #1f2328;
+  --focus: #2563eb;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --shadow: 0 2px 6px rgb(0 0 0 / 0.18);
+  --shadow-lg: 0 8px 20px rgb(0 0 0 / 0.3);
+  --font: "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1d21;
+    --surface: #24272c;
+    --text: #e6e8eb;
+    --text-muted: #a3abb5;
+    --border: #3d434b;
+    --accent: #60a5fa;
+    --accent-text: #0b1220;
+    --danger: #ff8a80;
+    --warning: #f5c46b;
+    --success: #6fdc8c;
+    --focus: #60a5fa;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+input:not([type="checkbox"], [type="radio"], [type="range"]),
+select {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-height: 30px;
+  box-sizing: border-box;
+}
+
+button {
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button[type="submit"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+code {
+  font-size: 0.9em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
