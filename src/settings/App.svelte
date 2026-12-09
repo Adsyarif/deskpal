@@ -3,6 +3,8 @@
   import { listen } from "@tauri-apps/api/event";
   import { commands, events, type Settings, type SettingsPatch_Deserialize, type Task, type WellbeingRule } from "../shared/bindings";
   import { describeError } from "../shared/errors";
+  import { check, type Update } from "@tauri-apps/plugin-updater";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import { createLocale } from "../shared/locale.svelte";
   import { t, type Key } from "../shared/i18n";
   import Backup from "./Backup.svelte";
@@ -24,6 +26,34 @@
     const d = settings?.snooze_until ? new Date(settings.snooze_until) : null;
     return d && d.getTime() > Date.now() ? d : null;
   });
+
+  let update = $state<Update | null>(null);
+  let updateStatus = $state<"" | "checking" | "none" | "installing">("");
+
+  async function checkUpdate() {
+    updateStatus = "checking";
+    try {
+      update = await check();
+      error = "";
+      updateStatus = update ? "" : "none";
+    } catch (e) {
+      error = describeError(e);
+      updateStatus = "";
+    }
+  }
+
+  async function installUpdate() {
+    if (!update) return;
+    updateStatus = "installing";
+    try {
+      await update.downloadAndInstall();
+    } catch (e) {
+      error = describeError(e);
+      updateStatus = "";
+      return;
+    }
+    await relaunch();
+  }
 
   let title = $state("");
   let deadline = $state("");
@@ -145,6 +175,16 @@
           <option value="overlap">{t(locale.current, "settings.audio_overlap")}</option>
         </select>
       </label>
+      <p aria-live="polite">
+        {#if update}
+          <button onclick={installUpdate} disabled={updateStatus === "installing"}>{t(locale.current, "settings.update_install", { version: update.version })}</button>
+        {:else}
+          <button onclick={checkUpdate} disabled={updateStatus === "checking"}>{t(locale.current, "settings.update_check")}</button>
+        {/if}
+        {#if updateStatus === "checking"}{t(locale.current, "settings.update_checking")}
+        {:else if updateStatus === "none"}{t(locale.current, "settings.update_none")}
+        {:else if updateStatus === "installing"}{t(locale.current, "settings.update_installing")}{/if}
+      </p>
     {/if}
   </section>
 

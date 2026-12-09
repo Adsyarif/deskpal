@@ -85,6 +85,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(hotkeys::plugin())
         .invoke_handler(builder.invoke_handler())
         .register_uri_scheme_protocol("pack", packs_protocol::handle)
