@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use deskpal_core::pack::{
     glb_info, is_plain_name, png_dims, validate_manifest, wav_duration_ms, MAX_MODEL_IMAGES,
-    MAX_MODEL_VERTICES,
+    MAX_MODEL_MORPH_VERTICES, MAX_MODEL_VERTICES,
 };
 
 use crate::repo::{self, PackRow};
@@ -130,12 +130,17 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
         }
     } else if let Some(model) = &m.model {
         let f = &model.file;
-        let info = glb_info(&read_named(f)?)
-            .ok_or_else(|| pack_err(format!("{f} is not a GLB v2 file")))?;
+        let info = glb_info(&read_named(f)?).map_err(|why| pack_err(format!("{f} {why}")))?;
         if info.vertices > MAX_MODEL_VERTICES {
             return Err(pack_err(format!(
                 "{f} has {} vertices (max {MAX_MODEL_VERTICES})",
                 info.vertices
+            )));
+        }
+        if info.morph_vertices > MAX_MODEL_MORPH_VERTICES {
+            return Err(pack_err(format!(
+                "{f} has {} morph-target vertices (max {MAX_MODEL_MORPH_VERTICES})",
+                info.morph_vertices
             )));
         }
         if info.images > MAX_MODEL_IMAGES {

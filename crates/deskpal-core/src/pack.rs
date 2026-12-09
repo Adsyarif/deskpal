@@ -34,6 +34,10 @@ pub struct ModelSpec {
 
 pub const MAX_MODEL_VERTICES: u64 = 150_000;
 pub const MAX_MODEL_IMAGES: usize = 16;
+/// Morph-target POSITION entries (VRM blendshapes), budgeted apart from base vertices.
+pub const MAX_MODEL_MORPH_VERTICES: u64 = 2_000_000;
+/// Sum of all accessor counts; bounds what a loader allocates before budgets are checked.
+pub const MAX_MODEL_ACCESSOR_TOTAL: u64 = 8_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpriteSpec {
@@ -233,24 +237,27 @@ pub fn png_dims(bytes: &[u8]) -> Option<(u32, u32)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GlbInfo {
     pub vertices: u64,
+    pub morph_vertices: u64,
     pub images: usize,
 }
 
-/// Header and JSON-chunk probe of a GLB v2 container. `None` on any malformation
-/// or external (non-`data:`) URI. The JSON stays core-internal; it never crosses IPC.
-pub fn glb_info(bytes: &[u8]) -> Option<GlbInfo> {
+/// Header and JSON-chunk probe of a GLB v2 container. `Err(reason)` on any malformation,
+/// external (non-`data:`) URI or oversized accessor total. Budgets on the returned counts
+/// are the caller's. The JSON stays core-internal; it never crosses IPC.
+pub fn glb_info(bytes: &[u8]) -> Result<GlbInfo, &'static str> {
+    const BAD: &str = "is not a valid GLB v2 file";
     if bytes.len() < 20 {
-        return None;
+        return Err(BAD);
     }
     let le = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
     if bytes[..4] != *b"glTF" || le(4) != 2 || le(8) as usize != bytes.len() {
-        return None;
+        return Err(BAD);
     }
     let len = le(12) as usize;
     if bytes[16..20] != *b"JSON" || len > bytes.len() - 20 {
-        return None;
+        return Err(BAD);
     }
-    let v: serde_json::Value = serde_json::from_slice(&bytes[20..20 + len]).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes[20..20 + len]).map_err(|_| BAD)?;
     let list = |k: &str| v.get(k).and_then(|a| a.as_array()).map_or(&[][..], |a| a);
     let (images, buffers) = (list("images"), list("buffers"));
     let external = |x: &serde_json::Value| {
@@ -258,47 +265,50 @@ pub fn glb_info(bytes: &[u8]) -> Option<GlbInfo> {
             .is_some_and(|u| !u.as_str().is_some_and(|s| s.starts_with("data:")))
     };
     if images.iter().chain(buffers).any(external) {
-        return None;
+        return Err("references external files (only embedded data is allowed)");
     }
     let accessors = list("accessors");
     let mut total = 0u64;
     for a in accessors {
         if a.get("bufferView").is_none() && a.get("sparse").is_none() {
-            return None;
+            return Err("has an accessor without data");
         }
-        total = total.checked_add(a.get("count")?.as_u64()?)?;
+        let count = a.get("count").and_then(|c| c.as_u64()).ok_or(BAD)?;
+        total = total.saturating_add(count);
     }
-    if total > MAX_MODEL_VERTICES.checked_mul(8)? {
-        return None;
+    if total > MAX_MODEL_ACCESSOR_TOTAL {
+        return Err("has too much geometry data");
     }
-    let count_of = |idx: &serde_json::Value| -> Option<u64> {
+    let count_of = |idx: &serde_json::Value| -> Result<u64, &'static str> {
         accessors
-            .get(usize::try_from(idx.as_u64()?).ok()?)?
-            .get("count")?
-            .as_u64()
+            .get(usize::try_from(idx.as_u64().ok_or(BAD)?).map_err(|_| BAD)?)
+            .and_then(|a| a.get("count")?.as_u64())
+            .ok_or(BAD)
     };
-    let mut vertices = 0u64;
+    let (mut vertices, mut morph_vertices) = (0u64, 0u64);
     for prim in list("meshes").iter().flat_map(|m| {
         m.get("primitives")
             .and_then(|p| p.as_array())
             .into_iter()
             .flatten()
     }) {
-        let targets = prim
+        if let Some(idx) = prim.pointer("/attributes/POSITION") {
+            vertices = vertices.saturating_add(count_of(idx)?);
+        }
+        for t in prim
             .get("targets")
             .and_then(|t| t.as_array())
             .into_iter()
-            .flatten();
-        let positions = prim
-            .pointer("/attributes/POSITION")
-            .into_iter()
-            .chain(targets.filter_map(|t| t.get("POSITION")));
-        for idx in positions {
-            vertices = vertices.checked_add(count_of(idx)?)?;
+            .flatten()
+        {
+            if let Some(idx) = t.get("POSITION") {
+                morph_vertices = morph_vertices.saturating_add(count_of(idx)?);
+            }
         }
     }
-    Some(GlbInfo {
+    Ok(GlbInfo {
         vertices,
+        morph_vertices,
         images: images.len(),
     })
 }
@@ -421,8 +431,9 @@ mod tests {
         );
         assert_eq!(
             glb_info(&b),
-            Some(GlbInfo {
+            Ok(GlbInfo {
                 vertices: 30,
+                morph_vertices: 0,
                 images: 1
             })
         );
@@ -434,48 +445,78 @@ mod tests {
             r#"{"accessors":[{"count":10,"bufferView":0},{"count":10,"bufferView":0}],
             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}]}]}"#,
         );
-        assert_eq!(glb_info(&b).map(|i| i.vertices), Some(20));
+        assert_eq!(
+            glb_info(&b).map(|i| (i.vertices, i.morph_vertices)),
+            Ok((10, 10))
+        );
+    }
+
+    #[test]
+    fn glb_info_reports_specific_reasons() {
+        let b = glb(r#"{"accessors":[{"count":10000000,"bufferView":0}]}"#);
+        assert_eq!(glb_info(&b), Err("has too much geometry data"));
+        let b = glb(r#"{"images":[{"uri":"tex.png"}]}"#);
+        assert_eq!(
+            glb_info(&b),
+            Err("references external files (only embedded data is allowed)")
+        );
+        assert_eq!(glb_info(b"nope"), Err("is not a valid GLB v2 file"));
+    }
+
+    #[test]
+    fn glb_info_morph_targets_do_not_eat_base_budget() {
+        // 10k-vertex face with 60 blendshapes: 600k morph entries, base stays 10k.
+        let targets = vec![r#"{"POSITION":1}"#; 60].join(",");
+        let b = glb(&format!(
+            r#"{{"accessors":[{{"count":10000,"bufferView":0}},{{"count":10000,"sparse":{{}}}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"targets":[{targets}]}}]}}]}}"#
+        ));
+        let info = glb_info(&b).unwrap();
+        assert_eq!((info.vertices, info.morph_vertices), (10_000, 600_000));
+        assert!(
+            info.vertices <= MAX_MODEL_VERTICES && info.morph_vertices <= MAX_MODEL_MORPH_VERTICES
+        );
     }
 
     #[test]
     fn glb_info_rejects_huge_total_accessor_count() {
         let b = glb(r#"{"accessors":[{"count":10000000,"bufferView":0}]}"#);
-        assert_eq!(glb_info(&b), None);
+        assert!(glb_info(&b).is_err());
     }
 
     #[test]
     fn glb_info_rejects_accessor_without_buffer_view() {
         let b = glb(r#"{"accessors":[{"count":10}]}"#);
-        assert_eq!(glb_info(&b), None);
+        assert!(glb_info(&b).is_err());
         let b = glb(r#"{"accessors":[{"count":10,"sparse":{}}]}"#);
-        assert!(glb_info(&b).is_some());
+        assert!(glb_info(&b).is_ok());
     }
 
     #[test]
     fn glb_info_rejects_truncated_and_overrun() {
         let good = glb(r#"{"asset":{"version":"2.0"}}"#);
-        assert!(glb_info(&good).is_some());
-        assert_eq!(glb_info(&good[..19]), None);
+        assert!(glb_info(&good).is_ok());
+        assert!(glb_info(&good[..19]).is_err());
         let mut bad = good.clone();
         bad[0] = b'X';
-        assert_eq!(glb_info(&bad), None);
+        assert!(glb_info(&bad).is_err());
         let mut bad = good.clone();
         bad[4] = 1;
-        assert_eq!(glb_info(&bad), None);
+        assert!(glb_info(&bad).is_err());
         let mut bad = good.clone();
         bad[8] += 4;
-        assert_eq!(glb_info(&bad), None);
+        assert!(glb_info(&bad).is_err());
         let mut bad = good.clone();
         bad[12] = 0xff;
-        assert_eq!(glb_info(&bad), None);
+        assert!(glb_info(&bad).is_err());
     }
 
     #[test]
     fn glb_info_rejects_external_uri() {
         let b = glb(r#"{"buffers":[{"uri":"model.bin"}]}"#);
-        assert_eq!(glb_info(&b), None);
+        assert!(glb_info(&b).is_err());
         let b = glb(r#"{"images":[{"uri":"data:image/png;base64,AA=="}]}"#);
-        assert!(glb_info(&b).is_some());
+        assert!(glb_info(&b).is_ok());
     }
 
     #[test]
