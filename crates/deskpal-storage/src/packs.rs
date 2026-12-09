@@ -109,17 +109,21 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     }
 
     // Stage 4: PNG header dims must match the declared grid.
+    // shortcut: sprite-only until Task 2 branches on renderer.
+    let Some(sprite) = &m.sprite else {
+        return Err(pack_err("sprite required".to_string()));
+    };
     let (ew, eh) = (
-        m.sprite.columns * m.sprite.frame_width,
-        m.rows() * m.sprite.frame_height,
+        sprite.columns * sprite.frame_width,
+        m.rows() * sprite.frame_height,
     );
-    let png = Some(&m.sprite.image)
+    let png = Some(&sprite.image)
         .filter(|n| names.contains(*n))
         .and_then(|n| fs::read(stage.path.join(n)).ok())
         .ok_or_else(|| {
             pack_err(format!(
                 "{} missing (names are case-sensitive)",
-                m.sprite.image
+                sprite.image
             ))
         })?;
     match png_dims(&png) {
@@ -127,10 +131,10 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
         Some((w, h)) => {
             return Err(pack_err(format!(
                 "{} is {w}x{h} but the manifest requires {ew}x{eh}",
-                m.sprite.image
+                sprite.image
             )))
         }
-        None => return Err(pack_err(format!("{} is not a PNG", m.sprite.image))),
+        None => return Err(pack_err(format!("{} is not a PNG", sprite.image))),
     }
 
     // Stage 5: audio. A failing sound is dropped, the pack stays visual-only for it.

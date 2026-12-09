@@ -259,7 +259,12 @@ fn import_rejects_non_sprite() {
         &[
             (
                 "manifest.json",
-                manifest("my_pal", |v| v["renderer"] = "vrm".into()),
+                manifest("my_pal", |v| {
+                    v.as_object_mut().unwrap().remove("sprite");
+                    v["renderer"] = "vrm".into();
+                    v["model"] = serde_json::json!({"file": "a.vrm", "width": 64, "height": 64});
+                    v["states"] = serde_json::json!({"idle": {"loop": true}});
+                }),
             ),
             ("sheet.png", png(512, 896)),
         ],
