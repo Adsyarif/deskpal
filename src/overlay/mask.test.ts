@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { computeAlphaMask, maskForPack } from "./mask";
+import { computeAlphaMask, maskForPack, masksEqual } from "./mask";
 import type { PackManifest } from "./renderer";
 
 /** 4x4 sheet, 2x2 frames; sets alpha at the given sheet pixels. */
@@ -41,5 +41,16 @@ describe("maskForPack", () => {
       states: { idle: { row: 0, frames: 2, fps: 1, loop: true } },
     } as unknown as PackManifest;
     expect(maskForPack({ naturalWidth: 4, naturalHeight: 4 } as HTMLImageElement, manifest)).toBeNull();
+  });
+});
+
+describe("masksEqual", () => {
+  const m = (cells: number[]) => ({ cols: 2, rows: 2, cells });
+  it("compares null, cells and size", () => {
+    expect(masksEqual(null, null)).toBe(true);
+    expect(masksEqual(m([1, 0, 0, 1]), m([1, 0, 0, 1]))).toBe(true);
+    expect(masksEqual(m([1, 0, 0, 1]), m([1, 1, 0, 1]))).toBe(false);
+    expect(masksEqual(m([1, 0, 0, 1]), null)).toBe(false);
+    expect(masksEqual(null, m([1, 0, 0, 1]))).toBe(false);
   });
 });

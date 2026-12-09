@@ -1,7 +1,7 @@
 import { commands, events, type CharacterInstance, type HitMask, type HitRect } from "../shared/bindings";
 import { describeError } from "../shared/errors";
 import { clampPosition, placeBubble, shouldShow } from "./bubble";
-import { maskForPack } from "./mask";
+import { maskForPack, masksEqual } from "./mask";
 import { BUILTIN_PACK, createRenderer, loadPack, type CharacterRenderer, type PackManifest } from "./renderer";
 import { serialized } from "./serialize";
 import { StateMachine, isCharState } from "./state_machine";
@@ -73,7 +73,7 @@ async function createPal(data: CharacterInstance, index: number, installed: stri
     el,
     bubble,
     renderer,
-    mask: renderer.image ? maskForPack(renderer.image, manifest) : null,
+    mask: renderer.image ? maskForPack(renderer.image, manifest) : (renderer.hitMask?.() ?? null),
     sm: new StateMachine(manifest.states, manifest.fallback_state),
     ...pos,
     queue: [],
@@ -168,6 +168,19 @@ function frame() {
   }
 }
 
+// shortcut: mask sampled once per second, so fast limbs can briefly click through; sample per frame if users notice.
+function refreshMasks() {
+  let changed = false;
+  for (const p of pals) {
+    if (!p.renderer.hitMask) continue;
+    const next = p.renderer.hitMask();
+    if (masksEqual(p.mask, next)) continue;
+    p.mask = next;
+    changed = true;
+  }
+  if (changed) reportHitRegions();
+}
+
 const load = serialized(loadOnce);
 
 async function loadOnce() {
@@ -194,7 +207,8 @@ async function loadOnce() {
 
 async function main() {
   await load();
-  setInterval(frame, FRAME_MS);
+  const timers = [setInterval(frame, FRAME_MS), setInterval(refreshMasks, 1000)];
+  window.addEventListener("pagehide", () => timers.forEach(clearInterval));
   await events.characterEvent.listen(({ payload }) => {
     const now = performance.now();
     for (const p of pals) {

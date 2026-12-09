@@ -41,9 +41,29 @@ export function maskForPack(img: HTMLImageElement, manifest: PackManifest, grid 
     const frames: Array<{ col: number; row: number }> = [];
     for (const st of Object.values(manifest.states)) {
       if (!st) continue;
-      for (let col = 0; col < st.frames; col++) frames.push({ col, row: st.row });
+      for (let col = 0; col < (st.frames ?? 0); col++) frames.push({ col, row: st.row ?? 0 });
     }
     const cells = computeAlphaMask(data, w, s.frame_width, s.frame_height, frames, grid);
+    return { cols: grid, rows: grid, cells: Array.from(cells) };
+  } catch {
+    return null;
+  }
+}
+
+export function masksEqual(a: HitMask | null, b: HitMask | null): boolean {
+  if (!a || !b) return a === b;
+  return a.cols === b.cols && a.rows === b.rows && a.cells.length === b.cells.length && a.cells.every((c, i) => c === b.cells[i]);
+}
+
+/** Mask of what is currently drawn on a (WebGL or 2D) canvas; null on any failure. */
+export function maskFromCanvas(canvas: HTMLCanvasElement, grid = 32): HitMask | null {
+  try {
+    const { width: w, height: h } = canvas;
+    const copy = Object.assign(document.createElement("canvas"), { width: w, height: h });
+    const ctx = copy.getContext("2d");
+    if (!ctx || !w || !h) return null;
+    ctx.drawImage(canvas, 0, 0);
+    const cells = computeAlphaMask(ctx.getImageData(0, 0, w, h).data, w, w, h, [{ col: 0, row: 0 }], grid);
     return { cols: grid, rows: grid, cells: Array.from(cells) };
   } catch {
     return null;
