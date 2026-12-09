@@ -32,15 +32,27 @@
 
   async function checkUpdate() {
     updateStatus = "checking";
-    update = (await unwrap(check())) ?? null;
-    updateStatus = update ? "" : error ? "" : "none";
+    try {
+      update = await check();
+      error = "";
+      updateStatus = update ? "" : "none";
+    } catch (e) {
+      error = describeError(e);
+      updateStatus = "";
+    }
   }
 
   async function installUpdate() {
     if (!update) return;
     updateStatus = "installing";
-    if ((await unwrap(update.downloadAndInstall())) !== undefined) await relaunch();
-    else updateStatus = "";
+    try {
+      await update.downloadAndInstall();
+    } catch (e) {
+      error = describeError(e);
+      updateStatus = "";
+      return;
+    }
+    await relaunch();
   }
 
   let title = $state("");
