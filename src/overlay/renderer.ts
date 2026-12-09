@@ -1,13 +1,15 @@
+import type { HitMask } from "../shared/bindings";
 import type { CharState, StateSpec } from "./state_machine";
 
-/** Character pack manifest v2 (sprite renderer; gltf/vrm reserved). */
+/** Character pack manifest v2 (sprite, gltf or vrm renderer). */
 export interface PackManifest {
   manifest_version: 2;
   id: string;
   name: string;
   renderer: "sprite" | "gltf" | "vrm";
   sprite?: { image: string; frame_width: number; frame_height: number; columns: number };
-  states: Partial<Record<CharState, StateSpec & { row: number; frames: number; fps: number }>>;
+  model?: { file: string; width: number; height: number };
+  states: Partial<Record<CharState, StateSpec & { row?: number; frames?: number; fps?: number; clip?: string }>>;
   fallback_state: CharState;
   /** Point inside a frame that sits on the floor / position. */
   anchor: { x: number; y: number };
@@ -23,6 +25,8 @@ export interface CharacterRenderer {
   readonly height: number;
   /** Source sheet, when the backend has one (used for hit masks). */
   readonly image?: HTMLImageElement;
+  /** Live hit mask for backends without a sheet (3D); recomputed periodically. */
+  hitMask?(): HitMask | null;
   play(state: CharState, now: number): void;
   draw(now: number): void;
   dispose(): void;
@@ -47,10 +51,9 @@ export async function loadPack(packId: string, installed: string[]): Promise<{ m
 }
 
 export async function createRenderer(manifest: PackManifest, base: string, scale: number): Promise<CharacterRenderer> {
-  // shortcut: sprite only; gltf/vrm backends get lazy-loaded here via dynamic import when added.
-  if (manifest.renderer !== "sprite" || !manifest.sprite) {
-    throw new Error(`renderer "${manifest.renderer}" not supported yet`);
-  }
+  // 3D backends load three.js lazily so sprite-only users never download it.
+  if (manifest.renderer !== "sprite") return (await import("./renderer3d")).createRenderer3d(manifest, base, scale);
+  if (!manifest.sprite) throw new Error("sprite pack without sprite");
   const img = new Image();
   img.crossOrigin = "anonymous"; // installed packs are cross-origin; needs ACAO on the pack protocol or the canvas taints
   img.src = base + manifest.sprite.image;
@@ -92,11 +95,11 @@ export class SpriteRenderer implements CharacterRenderer {
   draw(now: number) {
     const s = this.m.sprite!;
     const spec = this.m.states[this.state] ?? this.m.states[this.m.fallback_state] ?? this.m.states.idle;
-    if (!spec) return;
-    const n = Math.floor(((now - this.since) / 1000) * spec.fps);
+    if (!spec?.frames) return;
+    const n = Math.floor(((now - this.since) / 1000) * (spec.fps ?? 0));
     const frame = spec.loop ? n % spec.frames : Math.min(n % spec.frames, spec.frames - 1);
     const sx = (frame % s.columns) * s.frame_width;
-    const sy = spec.row * s.frame_height;
+    const sy = (spec.row ?? 0) * s.frame_height;
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.ctx.drawImage(this.image, sx, sy, s.frame_width, s.frame_height, 0, 0, this.canvas.width, this.canvas.height);
   }

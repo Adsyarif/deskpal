@@ -250,25 +250,134 @@ fn import_rejects_existing_id() {
     no_staging(&packs);
 }
 
+fn glb(vertices: u64, images: usize) -> Vec<u8> {
+    let json = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "accessors": [{"count": vertices, "bufferView": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "images": vec![serde_json::json!({}); images],
+    })
+    .to_string();
+    let mut j = json.into_bytes();
+    while !j.len().is_multiple_of(4) {
+        j.push(b' ');
+    }
+    let mut b = b"glTF".to_vec();
+    b.extend_from_slice(&2u32.to_le_bytes());
+    b.extend_from_slice(&((20 + j.len()) as u32).to_le_bytes());
+    b.extend_from_slice(&(j.len() as u32).to_le_bytes());
+    b.extend_from_slice(b"JSON");
+    b.extend_from_slice(&j);
+    b
+}
+
+fn model_manifest(renderer: &str, file: &str) -> Vec<u8> {
+    manifest("my_pal", |v| {
+        v.as_object_mut().unwrap().remove("sprite");
+        v["renderer"] = renderer.into();
+        v["model"] = serde_json::json!({"file": file, "width": 64, "height": 64});
+        v["states"] = serde_json::json!({"idle": {"loop": true}});
+    })
+}
+
+fn pack_msg(e: StorageError) -> String {
+    match e {
+        StorageError::Pack(m) => m,
+        other => panic!("expected Pack error, got {other:?}"),
+    }
+}
+
 #[test]
-fn import_rejects_non_sprite() {
+fn import_gltf_pack_ok() {
     let (d, db) = setup();
     let packs = d.path().join("packs");
     let z = make_zip(
         d.path(),
         &[
-            (
-                "manifest.json",
-                manifest("my_pal", |v| v["renderer"] = "vrm".into()),
-            ),
-            ("sheet.png", png(512, 896)),
+            ("manifest.json", model_manifest("gltf", "buddy.glb")),
+            ("buddy.glb", glb(30, 1)),
         ],
     );
-    assert!(matches!(
-        import_pack(&db, &packs, &z).unwrap_err(),
-        StorageError::Unsupported(_)
-    ));
+    let r = import_pack(&db, &packs, &z).unwrap();
+    assert_eq!(r.pack.renderer, "gltf");
+    assert!(packs.join("my_pal").join("buddy.glb").exists());
+}
+
+#[test]
+fn import_vrm_pack_ok() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", model_manifest("vrm", "a.vrm")),
+            ("a.vrm", glb(30, 1)),
+        ],
+    );
+    assert_eq!(import_pack(&db, &packs, &z).unwrap().pack.renderer, "vrm");
+}
+
+#[test]
+fn import_gltf_missing_model_rejected() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", model_manifest("gltf", "buddy.glb")),
+            ("thumb.png", png(8, 8)),
+        ],
+    );
+    let m = pack_msg(import_pack(&db, &packs, &z).unwrap_err());
+    assert!(m.contains("missing (names are case-sensitive)"), "{m}");
     no_staging(&packs);
+}
+
+#[test]
+fn import_model_over_budget_rejected() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", model_manifest("gltf", "buddy.glb")),
+            ("buddy.glb", glb(150_001, 1)),
+        ],
+    );
+    let m = pack_msg(import_pack(&db, &packs, &z).unwrap_err());
+    assert!(m.contains("150000"), "{m}");
+    no_staging(&packs);
+}
+
+#[test]
+fn import_model_not_glb_rejected() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", model_manifest("gltf", "x.glb")),
+            ("x.glb", png(8, 8)),
+        ],
+    );
+    let m = pack_msg(import_pack(&db, &packs, &z).unwrap_err());
+    assert!(m.contains("not a GLB"), "{m}");
+    no_staging(&packs);
+}
+
+#[test]
+fn import_gltf_with_png_thumbnail_ok() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(
+        d.path(),
+        &[
+            ("manifest.json", model_manifest("gltf", "buddy.glb")),
+            ("buddy.glb", glb(30, 1)),
+            ("thumb.png", png(8, 8)),
+        ],
+    );
+    import_pack(&db, &packs, &z).unwrap();
 }
 
 #[test]

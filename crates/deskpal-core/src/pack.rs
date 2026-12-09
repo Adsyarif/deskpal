@@ -11,13 +11,29 @@ pub const PACK_STATES: [&str; 7] = ["idle", "walk", "talk", "alert", "happy", "s
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateSpec {
+    #[serde(default)]
     pub row: u32,
+    #[serde(default)]
     pub frames: u32,
+    #[serde(default)]
     pub fps: u32,
     pub r#loop: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u32>,
+    /// 3D only: animation clip name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelSpec {
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub const MAX_MODEL_VERTICES: u64 = 150_000;
+pub const MAX_MODEL_IMAGES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpriteSpec {
@@ -47,7 +63,10 @@ pub struct PackManifest {
     pub id: String,
     pub name: String,
     pub renderer: String,
-    pub sprite: SpriteSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprite: Option<SpriteSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelSpec>,
     pub states: BTreeMap<String, StateSpec>,
     pub fallback_state: String,
     pub anchor: Point,
@@ -62,6 +81,9 @@ pub struct PackManifest {
 impl PackManifest {
     /// Sheet rows implied by the states (highest used row + 1).
     pub fn rows(&self) -> u32 {
+        if self.sprite.is_none() {
+            return 0;
+        }
         self.states.values().map(|s| s.row).max().unwrap_or(0) + 1
     }
 }
@@ -126,13 +148,30 @@ pub fn validate_manifest(bytes: &[u8]) -> Result<PackManifest, ValidationError> 
     if m.name.trim().is_empty() || m.name.chars().count() > 60 {
         return Err(err("name", "must be 1..=60 characters"));
     }
-    if m.renderer.is_empty() {
-        return Err(err("renderer", "required"));
+    let ext = match m.renderer.as_str() {
+        "sprite" => None,
+        "gltf" => Some(".glb"),
+        "vrm" => Some(".vrm"),
+        _ => return Err(err("renderer", "must be sprite, gltf or vrm")),
+    };
+    match (ext, &m.sprite, &m.model) {
+        (None, None, _) => return Err(err("sprite", "required for the sprite renderer")),
+        (None, _, Some(_)) => return Err(err("model", "not allowed for the sprite renderer")),
+        (Some(_), _, None) => return Err(err("model", "required for 3D renderers")),
+        (Some(_), Some(_), _) => return Err(err("sprite", "not allowed for 3D renderers")),
+        _ => {}
     }
-    plain_file("sprite.image", &m.sprite.image, ".png")?;
-    in_range("sprite.frame_width", m.sprite.frame_width, 16, 1024)?;
-    in_range("sprite.frame_height", m.sprite.frame_height, 16, 1024)?;
-    in_range("sprite.columns", m.sprite.columns, 1, 64)?;
+    if let Some(sp) = &m.sprite {
+        plain_file("sprite.image", &sp.image, ".png")?;
+        in_range("sprite.frame_width", sp.frame_width, 16, 1024)?;
+        in_range("sprite.frame_height", sp.frame_height, 16, 1024)?;
+        in_range("sprite.columns", sp.columns, 1, 64)?;
+    }
+    if let (Some(ext), Some(md)) = (ext, &m.model) {
+        plain_file("model.file", &md.file, ext)?;
+        in_range("model.width", md.width, 16, 1024)?;
+        in_range("model.height", md.height, 16, 1024)?;
+    }
     if !PACK_STATES.contains(&m.fallback_state.as_str()) {
         return Err(err("fallback_state", "must be a known state"));
     }
@@ -144,19 +183,25 @@ pub fn validate_manifest(bytes: &[u8]) -> Result<PackManifest, ValidationError> 
         if !PACK_STATES.contains(&name.as_str()) {
             return Err(err(&format!("states.{name}"), "unknown state"));
         }
-        in_range(&f("row"), s.row, 0, 63)?;
-        in_range(&f("frames"), s.frames, 1, m.sprite.columns)?;
-        in_range(&f("fps"), s.fps, 1, 60)?;
+        if let Some(sp) = &m.sprite {
+            in_range(&f("row"), s.row, 0, 63)?;
+            in_range(&f("frames"), s.frames, 1, sp.columns)?;
+            in_range(&f("fps"), s.fps, 1, 60)?;
+        }
         if let Some(d) = s.duration_ms {
             in_range(&f("duration_ms"), d, 1, 60_000)?;
         }
+        if let Some(c) = &s.clip {
+            if !(1..=64).contains(&c.chars().count()) {
+                return Err(err(&f("clip"), "must be 1..=64 characters"));
+            }
+        }
     }
-    let (w, h) = (
-        m.sprite.columns * m.sprite.frame_width,
-        m.rows() * m.sprite.frame_height,
-    );
-    if w > 4096 || h > 4096 {
-        return Err(err("sprite", format!("sheet {w}x{h} exceeds 4096x4096")));
+    if let Some(sp) = &m.sprite {
+        let (w, h) = (sp.columns * sp.frame_width, m.rows() * sp.frame_height);
+        if w > 4096 || h > 4096 {
+            return Err(err("sprite", format!("sheet {w}x{h} exceeds 4096x4096")));
+        }
     }
     for (state, file) in &m.sounds {
         if !PACK_STATES.contains(&state.as_str()) {
@@ -183,6 +228,79 @@ pub fn png_dims(bytes: &[u8]) -> Option<(u32, u32)> {
     }
     let be = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
     Some((be(16), be(20)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GlbInfo {
+    pub vertices: u64,
+    pub images: usize,
+}
+
+/// Header and JSON-chunk probe of a GLB v2 container. `None` on any malformation
+/// or external (non-`data:`) URI. The JSON stays core-internal; it never crosses IPC.
+pub fn glb_info(bytes: &[u8]) -> Option<GlbInfo> {
+    if bytes.len() < 20 {
+        return None;
+    }
+    let le = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+    if bytes[..4] != *b"glTF" || le(4) != 2 || le(8) as usize != bytes.len() {
+        return None;
+    }
+    let len = le(12) as usize;
+    if bytes[16..20] != *b"JSON" || len > bytes.len() - 20 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(&bytes[20..20 + len]).ok()?;
+    let list = |k: &str| v.get(k).and_then(|a| a.as_array()).map_or(&[][..], |a| a);
+    let (images, buffers) = (list("images"), list("buffers"));
+    let external = |x: &serde_json::Value| {
+        x.get("uri")
+            .is_some_and(|u| !u.as_str().is_some_and(|s| s.starts_with("data:")))
+    };
+    if images.iter().chain(buffers).any(external) {
+        return None;
+    }
+    let accessors = list("accessors");
+    let mut total = 0u64;
+    for a in accessors {
+        if a.get("bufferView").is_none() && a.get("sparse").is_none() {
+            return None;
+        }
+        total = total.checked_add(a.get("count")?.as_u64()?)?;
+    }
+    if total > MAX_MODEL_VERTICES.checked_mul(8)? {
+        return None;
+    }
+    let count_of = |idx: &serde_json::Value| -> Option<u64> {
+        accessors
+            .get(usize::try_from(idx.as_u64()?).ok()?)?
+            .get("count")?
+            .as_u64()
+    };
+    let mut vertices = 0u64;
+    for prim in list("meshes").iter().flat_map(|m| {
+        m.get("primitives")
+            .and_then(|p| p.as_array())
+            .into_iter()
+            .flatten()
+    }) {
+        let targets = prim
+            .get("targets")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten();
+        let positions = prim
+            .pointer("/attributes/POSITION")
+            .into_iter()
+            .chain(targets.filter_map(|t| t.get("POSITION")));
+        for idx in positions {
+            vertices = vertices.checked_add(count_of(idx)?)?;
+        }
+    }
+    Some(GlbInfo {
+        vertices,
+        images: images.len(),
+    })
 }
 
 /// Duration of a canonical 44-byte-header PCM WAV.
@@ -218,6 +336,146 @@ mod tests {
         });
         edit(&mut v);
         serde_json::to_vec(&v).unwrap()
+    }
+
+    fn glb(json: &str) -> Vec<u8> {
+        let mut j = json.as_bytes().to_vec();
+        while !j.len().is_multiple_of(4) {
+            j.push(b' ');
+        }
+        let mut b = b"glTF".to_vec();
+        b.extend_from_slice(&2u32.to_le_bytes());
+        b.extend_from_slice(&((20 + j.len()) as u32).to_le_bytes());
+        b.extend_from_slice(&(j.len() as u32).to_le_bytes());
+        b.extend_from_slice(b"JSON");
+        b.extend_from_slice(&j);
+        b
+    }
+
+    fn model(renderer: &str, file: &str) -> Vec<u8> {
+        manifest(|v| {
+            v.as_object_mut().unwrap().remove("sprite");
+            v["renderer"] = renderer.into();
+            v["model"] = serde_json::json!({"file": file, "width": 256, "height": 256});
+            v["states"] = serde_json::json!({"idle": {"loop": true, "clip": "Idle"}});
+        })
+    }
+
+    #[test]
+    fn renderer_must_be_known() {
+        let b = manifest(|v| v["renderer"] = "live2d".into());
+        assert_eq!(validate_manifest(&b).unwrap_err().field, "renderer");
+    }
+
+    #[test]
+    fn gltf_manifest_requires_model() {
+        let b = manifest(|v| v["renderer"] = "gltf".into());
+        assert_eq!(validate_manifest(&b).unwrap_err().field, "model");
+        let b = manifest(|v| {
+            v["renderer"] = "gltf".into();
+            v["model"] = serde_json::json!({"file": "a.glb", "width": 64, "height": 64});
+        });
+        assert_eq!(validate_manifest(&b).unwrap_err().field, "sprite");
+    }
+
+    #[test]
+    fn model_file_extension_matches_renderer() {
+        let e = validate_manifest(&model("gltf", "a.vrm")).unwrap_err();
+        assert_eq!(e.field, "model.file");
+        assert!(validate_manifest(&model("vrm", "a.vrm")).is_ok());
+        assert!(validate_manifest(&model("gltf", "a.glb")).is_ok());
+    }
+
+    #[test]
+    fn model_size_in_range() {
+        let mut v: serde_json::Value = serde_json::from_slice(&model("gltf", "a.glb")).unwrap();
+        v["model"]["width"] = 15.into();
+        let e = validate_manifest(&serde_json::to_vec(&v).unwrap()).unwrap_err();
+        assert_eq!(e.field, "model.width");
+    }
+
+    #[test]
+    fn three_d_states_accept_clip_without_row() {
+        let m = validate_manifest(&model("gltf", "a.glb")).unwrap();
+        assert_eq!(m.states["idle"].clip.as_deref(), Some("Idle"));
+        assert_eq!(m.rows(), 0);
+        let mut v: serde_json::Value = serde_json::from_slice(&model("gltf", "a.glb")).unwrap();
+        v["states"]["idle"]["clip"] = "x".repeat(65).into();
+        let e = validate_manifest(&serde_json::to_vec(&v).unwrap()).unwrap_err();
+        assert_eq!(e.field, "states.idle.clip");
+    }
+
+    #[test]
+    fn sprite_manifest_still_valid_without_model() {
+        let m = validate_manifest(&manifest(|_| {})).unwrap();
+        let s = serde_json::to_string(&m).unwrap();
+        assert!(!s.contains("\"model\"") && !s.contains("\"clip\""));
+    }
+
+    #[test]
+    fn glb_info_reads_counts() {
+        let b = glb(
+            r#"{"asset":{"version":"2.0"},"accessors":[{"count":10,"bufferView":0},{"count":20,"bufferView":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},{"primitives":[{"attributes":{"POSITION":1}}]}],
+            "images":[{"uri":"data:image/png;base64,AA=="}]}"#,
+        );
+        assert_eq!(
+            glb_info(&b),
+            Some(GlbInfo {
+                vertices: 30,
+                images: 1
+            })
+        );
+    }
+
+    #[test]
+    fn glb_info_counts_morph_targets() {
+        let b = glb(
+            r#"{"accessors":[{"count":10,"bufferView":0},{"count":10,"bufferView":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}]}]}"#,
+        );
+        assert_eq!(glb_info(&b).map(|i| i.vertices), Some(20));
+    }
+
+    #[test]
+    fn glb_info_rejects_huge_total_accessor_count() {
+        let b = glb(r#"{"accessors":[{"count":10000000,"bufferView":0}]}"#);
+        assert_eq!(glb_info(&b), None);
+    }
+
+    #[test]
+    fn glb_info_rejects_accessor_without_buffer_view() {
+        let b = glb(r#"{"accessors":[{"count":10}]}"#);
+        assert_eq!(glb_info(&b), None);
+        let b = glb(r#"{"accessors":[{"count":10,"sparse":{}}]}"#);
+        assert!(glb_info(&b).is_some());
+    }
+
+    #[test]
+    fn glb_info_rejects_truncated_and_overrun() {
+        let good = glb(r#"{"asset":{"version":"2.0"}}"#);
+        assert!(glb_info(&good).is_some());
+        assert_eq!(glb_info(&good[..19]), None);
+        let mut bad = good.clone();
+        bad[0] = b'X';
+        assert_eq!(glb_info(&bad), None);
+        let mut bad = good.clone();
+        bad[4] = 1;
+        assert_eq!(glb_info(&bad), None);
+        let mut bad = good.clone();
+        bad[8] += 4;
+        assert_eq!(glb_info(&bad), None);
+        let mut bad = good.clone();
+        bad[12] = 0xff;
+        assert_eq!(glb_info(&bad), None);
+    }
+
+    #[test]
+    fn glb_info_rejects_external_uri() {
+        let b = glb(r#"{"buffers":[{"uri":"model.bin"}]}"#);
+        assert_eq!(glb_info(&b), None);
+        let b = glb(r#"{"images":[{"uri":"data:image/png;base64,AA=="}]}"#);
+        assert!(glb_info(&b).is_some());
     }
 
     #[test]

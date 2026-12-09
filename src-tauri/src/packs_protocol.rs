@@ -28,6 +28,8 @@ fn resolve(packs_dir: &Path, uri_path: &str) -> Option<(PathBuf, &'static str)> 
         "image/png"
     } else if lower.ends_with(".wav") {
         "audio/wav"
+    } else if lower.ends_with(".glb") || lower.ends_with(".vrm") {
+        "model/gltf-binary"
     } else {
         return None;
     };
@@ -100,6 +102,8 @@ mod tests {
             resolve(d, "/cat/manifest.json").unwrap().1,
             "application/json"
         );
+        assert_eq!(resolve(d, "/cat/m.vrm").unwrap().1, "model/gltf-binary");
+        assert_eq!(resolve(d, "/cat/m.GLB").unwrap().1, "model/gltf-binary");
         for bad in [
             "/cat",
             "/cat/",
