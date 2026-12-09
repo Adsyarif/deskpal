@@ -36,8 +36,9 @@ pub const MAX_MODEL_VERTICES: u64 = 150_000;
 pub const MAX_MODEL_IMAGES: usize = 16;
 /// Morph-target POSITION entries (VRM blendshapes), budgeted apart from base vertices.
 pub const MAX_MODEL_MORPH_VERTICES: u64 = 2_000_000;
-/// Sum of all accessor counts; bounds what a loader allocates before budgets are checked.
-pub const MAX_MODEL_ACCESSOR_TOTAL: u64 = 8_000_000;
+/// Sum of decoded accessor bytes (count x components x component size, sparse included);
+/// bounds what a loader allocates before the vertex budgets are checked.
+pub const MAX_MODEL_ACCESSOR_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpriteSpec {
@@ -274,9 +275,24 @@ pub fn glb_info(bytes: &[u8]) -> Result<GlbInfo, &'static str> {
             return Err("has an accessor without data");
         }
         let count = a.get("count").and_then(|c| c.as_u64()).ok_or(BAD)?;
-        total = total.saturating_add(count);
+        let comps: u64 = match a.get("type").and_then(|t| t.as_str()) {
+            Some("SCALAR") => 1,
+            Some("VEC2") => 2,
+            Some("VEC3") => 3,
+            Some("VEC4") | Some("MAT2") => 4,
+            Some("MAT3") => 9,
+            Some("MAT4") => 16,
+            _ => return Err(BAD),
+        };
+        let size: u64 = match a.get("componentType").and_then(|c| c.as_u64()) {
+            Some(5120 | 5121) => 1,
+            Some(5122 | 5123) => 2,
+            Some(5125 | 5126) => 4,
+            _ => return Err(BAD),
+        };
+        total = total.saturating_add(count.saturating_mul(comps * size));
     }
-    if total > MAX_MODEL_ACCESSOR_TOTAL {
+    if total > MAX_MODEL_ACCESSOR_BYTES {
         return Err("has too much geometry data");
     }
     let count_of = |idx: &serde_json::Value| -> Result<u64, &'static str> {
@@ -425,7 +441,7 @@ mod tests {
     #[test]
     fn glb_info_reads_counts() {
         let b = glb(
-            r#"{"asset":{"version":"2.0"},"accessors":[{"count":10,"bufferView":0},{"count":20,"bufferView":0}],
+            r#"{"asset":{"version":"2.0"},"accessors":[{"count":10,"bufferView":0,"type":"VEC3","componentType":5126},{"count":20,"bufferView":0,"type":"VEC3","componentType":5126}],
             "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},{"primitives":[{"attributes":{"POSITION":1}}]}],
             "images":[{"uri":"data:image/png;base64,AA=="}]}"#,
         );
@@ -442,7 +458,7 @@ mod tests {
     #[test]
     fn glb_info_counts_morph_targets() {
         let b = glb(
-            r#"{"accessors":[{"count":10,"bufferView":0},{"count":10,"bufferView":0}],
+            r#"{"accessors":[{"count":10,"bufferView":0,"type":"VEC3","componentType":5126},{"count":10,"bufferView":0,"type":"VEC3","componentType":5126}],
             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}]}]}"#,
         );
         assert_eq!(
@@ -453,7 +469,9 @@ mod tests {
 
     #[test]
     fn glb_info_reports_specific_reasons() {
-        let b = glb(r#"{"accessors":[{"count":10000000,"bufferView":0}]}"#);
+        let b = glb(
+            r#"{"accessors":[{"count":20000000,"bufferView":0,"type":"VEC3","componentType":5126}]}"#,
+        );
         assert_eq!(glb_info(&b), Err("has too much geometry data"));
         let b = glb(r#"{"images":[{"uri":"tex.png"}]}"#);
         assert_eq!(
@@ -468,7 +486,7 @@ mod tests {
         // 10k-vertex face with 60 blendshapes: 600k morph entries, base stays 10k.
         let targets = vec![r#"{"POSITION":1}"#; 60].join(",");
         let b = glb(&format!(
-            r#"{{"accessors":[{{"count":10000,"bufferView":0}},{{"count":10000,"sparse":{{}}}}],
+            r#"{{"accessors":[{{"count":10000,"bufferView":0,"type":"VEC3","componentType":5126}},{{"count":10000,"sparse":{{}},"type":"VEC3","componentType":5126}}],
             "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"targets":[{targets}]}}]}}]}}"#
         ));
         let info = glb_info(&b).unwrap();
@@ -479,8 +497,26 @@ mod tests {
     }
 
     #[test]
+    fn glb_info_budgets_bytes_not_counts() {
+        // 3M MAT4 floats = 192 MiB decoded: over budget even though the count is modest.
+        let b = glb(
+            r#"{"accessors":[{"count":3000000,"bufferView":0,"type":"MAT4","componentType":5126}]}"#,
+        );
+        assert_eq!(glb_info(&b), Err("has too much geometry data"));
+        let b = glb(
+            r#"{"accessors":[{"count":3000000,"sparse":{},"type":"SCALAR","componentType":5121}]}"#,
+        );
+        assert!(glb_info(&b).is_ok());
+        let b =
+            glb(r#"{"accessors":[{"count":1,"bufferView":0,"type":"VEC9","componentType":5126}]}"#);
+        assert!(glb_info(&b).is_err());
+    }
+
+    #[test]
     fn glb_info_rejects_huge_total_accessor_count() {
-        let b = glb(r#"{"accessors":[{"count":10000000,"bufferView":0}]}"#);
+        let b = glb(
+            r#"{"accessors":[{"count":20000000,"bufferView":0,"type":"VEC3","componentType":5126}]}"#,
+        );
         assert!(glb_info(&b).is_err());
     }
 
@@ -488,7 +524,8 @@ mod tests {
     fn glb_info_rejects_accessor_without_buffer_view() {
         let b = glb(r#"{"accessors":[{"count":10}]}"#);
         assert!(glb_info(&b).is_err());
-        let b = glb(r#"{"accessors":[{"count":10,"sparse":{}}]}"#);
+        let b =
+            glb(r#"{"accessors":[{"count":10,"sparse":{},"type":"VEC3","componentType":5126}]}"#);
         assert!(glb_info(&b).is_ok());
     }
 

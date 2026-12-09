@@ -253,7 +253,7 @@ fn import_rejects_existing_id() {
 fn glb(vertices: u64, images: usize) -> Vec<u8> {
     let json = serde_json::json!({
         "asset": {"version": "2.0"},
-        "accessors": [{"count": vertices, "bufferView": 0}],
+        "accessors": [{"count": vertices, "bufferView": 0, "type": "VEC3", "componentType": 5126}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
         "images": vec![serde_json::json!({}); images],
     })
