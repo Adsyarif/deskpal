@@ -55,13 +55,17 @@ export function masksEqual(a: HitMask | null, b: HitMask | null): boolean {
   return a.cols === b.cols && a.rows === b.rows && a.cells.length === b.cells.length && a.cells.every((c, i) => c === b.cells[i]);
 }
 
+let scratch: HTMLCanvasElement | null = null;
+
 /** Mask of what is currently drawn on a (WebGL or 2D) canvas; null on any failure. */
 export function maskFromCanvas(canvas: HTMLCanvasElement, grid = 32): HitMask | null {
   try {
     const { width: w, height: h } = canvas;
-    const copy = Object.assign(document.createElement("canvas"), { width: w, height: h });
-    const ctx = copy.getContext("2d");
+    scratch ??= document.createElement("canvas");
+    if (scratch.width !== w || scratch.height !== h) Object.assign(scratch, { width: w, height: h });
+    const ctx = scratch.getContext("2d", { willReadFrequently: true });
     if (!ctx || !w || !h) return null;
+    ctx.clearRect(0, 0, w, h);
     ctx.drawImage(canvas, 0, 0);
     const cells = computeAlphaMask(ctx.getImageData(0, 0, w, h).data, w, w, h, [{ col: 0, row: 0 }], grid);
     return { cols: grid, rows: grid, cells: Array.from(cells) };

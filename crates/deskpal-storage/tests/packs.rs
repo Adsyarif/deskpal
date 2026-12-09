@@ -361,7 +361,7 @@ fn import_model_not_glb_rejected() {
         ],
     );
     let m = pack_msg(import_pack(&db, &packs, &z).unwrap_err());
-    assert!(m.contains("not a GLB"), "{m}");
+    assert!(m.contains("x.glb is not a valid GLB v2 file"), "{m}");
     no_staging(&packs);
 }
 

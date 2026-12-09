@@ -90,6 +90,7 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
       relaxed: 0,
       aa: 0,
     };
+    let breath = 0;
     let blinkIn = 3 + Math.random() * 3; // seconds to next blink (legacy Blinker, simplified)
     let blinkT = -1; // time into the current blink, -1 = eyes open
 
@@ -146,7 +147,12 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
           }
           em?.setValue("blink", blink);
           const chest = vrm.humanoid?.getNormalizedBoneNode("chest");
-          if (chest) chest.rotation.x = 0.02 * Math.sin((now / 1000) * 1.6);
+          if (chest) {
+            // additive: keep whatever the clip posed, only apply this frame's breath delta
+            const b = 0.02 * Math.sin((now / 1000) * 1.6);
+            chest.rotation.x += b - breath;
+            breath = b;
+          }
           vrm.update(dt);
         }
         renderer.render(scene, cam);
