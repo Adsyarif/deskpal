@@ -6,7 +6,10 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-use deskpal_core::pack::{is_plain_name, png_dims, validate_manifest, wav_duration_ms};
+use deskpal_core::pack::{
+    glb_info, is_plain_name, png_dims, validate_manifest, wav_duration_ms, MAX_MODEL_IMAGES,
+    MAX_MODEL_VERTICES,
+};
 
 use crate::repo::{self, PackRow};
 use crate::{Db, Result, StorageError};
@@ -92,12 +95,6 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
     let raw = fs::read(stage.path.join(MANIFEST)).map_err(|_| pack_err("manifest.json missing"))?;
     let mut m =
         validate_manifest(&raw).map_err(|e| pack_err(format!("{}: {}", e.field, e.message)))?;
-    if m.renderer != "sprite" {
-        return Err(StorageError::Unsupported(format!(
-            "renderer '{}' is not supported",
-            m.renderer
-        )));
-    }
     let dest = packs_dir.join(&m.id);
     let exists = db.read(|c| Ok(repo::list_packs(c)?.iter().any(|p| p.id == m.id)))?;
     // A dir without a row is an orphan (e.g. after a backup restore); it is replaced below.
@@ -108,33 +105,45 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
         )));
     }
 
-    // Stage 4: PNG header dims must match the declared grid.
-    // shortcut: sprite-only until Task 2 branches on renderer.
-    let Some(sprite) = &m.sprite else {
-        return Err(pack_err("sprite required".to_string()));
+    // Stage 4: sprite PNG dims must match the declared grid; model files must be sane GLBs.
+    let read_named = |n: &str| {
+        Some(n)
+            .filter(|n| names.contains(*n))
+            .and_then(|n| fs::read(stage.path.join(n)).ok())
+            .ok_or_else(|| pack_err(format!("{n} missing (names are case-sensitive)")))
     };
-    let (ew, eh) = (
-        sprite.columns * sprite.frame_width,
-        m.rows() * sprite.frame_height,
-    );
-    let png = Some(&sprite.image)
-        .filter(|n| names.contains(*n))
-        .and_then(|n| fs::read(stage.path.join(n)).ok())
-        .ok_or_else(|| {
-            pack_err(format!(
-                "{} missing (names are case-sensitive)",
-                sprite.image
-            ))
-        })?;
-    match png_dims(&png) {
-        Some((w, h)) if (w, h) == (ew, eh) && w <= 4096 && h <= 4096 => {}
-        Some((w, h)) => {
-            return Err(pack_err(format!(
-                "{} is {w}x{h} but the manifest requires {ew}x{eh}",
-                sprite.image
-            )))
+    if let Some(sprite) = &m.sprite {
+        let (ew, eh) = (
+            sprite.columns * sprite.frame_width,
+            m.rows() * sprite.frame_height,
+        );
+        let png = read_named(&sprite.image)?;
+        match png_dims(&png) {
+            Some((w, h)) if (w, h) == (ew, eh) && w <= 4096 && h <= 4096 => {}
+            Some((w, h)) => {
+                return Err(pack_err(format!(
+                    "{} is {w}x{h} but the manifest requires {ew}x{eh}",
+                    sprite.image
+                )))
+            }
+            None => return Err(pack_err(format!("{} is not a PNG", sprite.image))),
         }
-        None => return Err(pack_err(format!("{} is not a PNG", sprite.image))),
+    } else if let Some(model) = &m.model {
+        let f = &model.file;
+        let info = glb_info(&read_named(f)?)
+            .ok_or_else(|| pack_err(format!("{f} is not a GLB v2 file")))?;
+        if info.vertices > MAX_MODEL_VERTICES {
+            return Err(pack_err(format!(
+                "{f} has {} vertices (max {MAX_MODEL_VERTICES})",
+                info.vertices
+            )));
+        }
+        if info.images > MAX_MODEL_IMAGES {
+            return Err(pack_err(format!(
+                "{f} has {} images (max {MAX_MODEL_IMAGES})",
+                info.images
+            )));
+        }
     }
 
     // Stage 5: audio. A failing sound is dropped, the pack stays visual-only for it.
@@ -227,7 +236,7 @@ fn entry_name<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> Result<String> {
     let name = n.to_str().ok_or_else(|| bad("non-UTF-8 name"))?;
     let lower = name.to_ascii_lowercase();
     let ext_ok = lower == MANIFEST
-        || [".png", ".wav", ".txt", ".md"]
+        || [".png", ".wav", ".txt", ".md", ".glb", ".vrm"]
             .iter()
             .any(|e| lower.ends_with(e));
     if !is_plain_name(name) || !ext_ok {
