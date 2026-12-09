@@ -25,8 +25,25 @@ export function frameCamera(
   return { distance, target };
 }
 
+type Expr = "happy" | "surprised" | "relaxed" | "aa";
+const EXPR: Partial<Record<CharState, Partial<Record<Expr, number>>>> = {
+  happy: { happy: 1 },
+  alert: { surprised: 1 },
+  sleep: { relaxed: 1 },
+  talk: { aa: 0.5 },
+};
+
+/** Target VRM expression weights for a state; talk's mouth flap is modulated in draw. */
+export function expressionFor(state: CharState): Partial<Record<Expr, number>> {
+  return { ...EXPR[state] };
+}
+
+export function vrmOrThrow<T>(userData: { vrm?: T }): T {
+  if (userData.vrm === undefined) throw new Error("not a VRM model");
+  return userData.vrm;
+}
+
 export async function createRenderer3d(manifest: PackManifest, base: string, scale: number): Promise<CharacterRenderer> {
-  if (manifest.renderer === "vrm") throw new Error("vrm not supported yet");
   if (!manifest.model) throw new Error("3D pack without model");
   const THREE = await import("three");
   const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
@@ -38,7 +55,17 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
     renderer.setClearColor(0, 0);
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     renderer.setSize(width, height);
-    const gltf = await new GLTFLoader().loadAsync(base + manifest.model.file);
+    const loader = new GLTFLoader();
+    // three-vrm is imported only here, so gltf-only packs never load its chunk
+    const VRM = manifest.renderer === "vrm" ? await import("@pixiv/three-vrm") : null;
+    if (VRM) loader.register((p) => new VRM.VRMLoaderPlugin(p));
+    const gltf = await loader.loadAsync(base + manifest.model.file);
+    const vrm = VRM ? vrmOrThrow<import("@pixiv/three-vrm").VRM>(gltf.userData) : null;
+    if (VRM && vrm) {
+      VRM.VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      VRM.VRMUtils.combineSkeletons(gltf.scene);
+      VRM.VRMUtils.rotateVRM0(vrm);
+    }
 
     const scene = new THREE.Scene();
     scene.add(gltf.scene, new THREE.AmbientLight(0xffffff, 0.8));
@@ -57,6 +84,14 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
     let state: CharState | null = null;
     let action: import("three").AnimationAction | null = null;
     let last = 0;
+    const weights: Record<Expr, number> = {
+      happy: 0,
+      surprised: 0,
+      relaxed: 0,
+      aa: 0,
+    };
+    let blinkIn = 3 + Math.random() * 3; // seconds to next blink (legacy Blinker, simplified)
+    let blinkT = -1; // time into the current blink, -1 = eyes open
 
     renderer.render(scene, cam); // first frame now, so hitMask() is valid before the loop draws
 
@@ -82,14 +117,44 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
         } else prev?.fadeOut(0.2);
       },
       draw(now) {
-        mixer.update(last ? (now - last) / 1000 : 0);
+        const dt = last ? (now - last) / 1000 : 0;
         last = now;
+        mixer.update(dt);
+        if (vrm) {
+          const em = vrm.expressionManager;
+          const goal = state ? expressionFor(state) : {};
+          if (state === "talk") goal.aa = 0.5 + 0.5 * Math.sin(now / 90);
+          const k = 1 - Math.exp(-10 * dt);
+          for (const e of Object.keys(weights) as Expr[]) {
+            weights[e] += ((goal[e] ?? 0) - weights[e]) * k;
+            em?.setValue(e, weights[e]);
+          }
+          let blink = 0;
+          if (weights.happy <= 0.5) {
+            blinkIn -= dt;
+            if (blinkIn <= 0 && blinkT < 0) blinkT = 0;
+            if (blinkT >= 0) {
+              blinkT += dt;
+              const d = 0.16;
+              blink = blinkT < d / 2 ? blinkT / (d / 2) : Math.max(0, 1 - (blinkT - d / 2) / (d / 2));
+              if (blinkT >= d) {
+                blinkT = -1;
+                blinkIn = 3 + Math.random() * 3;
+              }
+            }
+          }
+          em?.setValue("blink", blink);
+          const chest = vrm.humanoid?.getNormalizedBoneNode("chest");
+          if (chest) chest.rotation.x = 0.02 * Math.sin((now / 1000) * 1.6);
+          vrm.update(dt);
+        }
         renderer.render(scene, cam);
       },
       hitMask: () => maskFromCanvas(renderer.domElement),
       dispose() {
         mixer.stopAllAction();
         mixer.uncacheRoot(gltf.scene);
+        if (VRM && vrm) VRM.VRMUtils.deepDispose(vrm.scene);
         gltf.scene.traverse((o) => {
           const mesh = o as import("three").Mesh;
           mesh.geometry?.dispose();
