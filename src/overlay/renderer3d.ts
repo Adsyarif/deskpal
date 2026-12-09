@@ -58,6 +58,8 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
     let action: import("three").AnimationAction | null = null;
     let last = 0;
 
+    renderer.render(scene, cam); // first frame now, so hitMask() is valid before the loop draws
+
     return {
       canvas: renderer.domElement,
       width,
@@ -70,7 +72,9 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
         const prev = action;
         action = clip ? mixer.clipAction(clip) : null;
         if (action) {
-          const loop = manifest.states[next]?.loop ?? true;
+          // loop comes from the state that owns the resolved clip (fallback/idle may differ from the requested one)
+          const owner = [next, manifest.fallback_state, "idle" as const].find((st) => manifest.states[st]?.clip === name);
+          const loop = (owner && manifest.states[owner]?.loop) ?? true;
           action.reset().setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
           action.clampWhenFinished = !loop;
           action.play();
@@ -85,10 +89,14 @@ export async function createRenderer3d(manifest: PackManifest, base: string, sca
       hitMask: () => maskFromCanvas(renderer.domElement),
       dispose() {
         mixer.stopAllAction();
+        mixer.uncacheRoot(gltf.scene);
         gltf.scene.traverse((o) => {
           const mesh = o as import("three").Mesh;
           mesh.geometry?.dispose();
-          for (const m of [mesh.material ?? []].flat()) m.dispose();
+          for (const m of [mesh.material ?? []].flat()) {
+            for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+            m.dispose();
+          }
         });
         renderer.dispose();
         renderer.forceContextLoss();
