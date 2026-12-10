@@ -3,7 +3,7 @@
 ## One-time setup
 
 1. Push this repo to GitHub.
-2. In `src-tauri/tauri.conf.json`, replace `OWNER/REPO` in `plugins.updater.endpoints` with the GitHub repo path.
+2. `plugins.updater.endpoints` in `src-tauri/tauri.conf.json` points at `Adsyarif/deskpal`. Change it if the repo moves.
 3. Add the repo secrets (Settings → Secrets and variables → Actions):
    - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `%USERPROFILE%\.tauri\deskpal-updater.key`.
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: empty (the key was generated without a password).
