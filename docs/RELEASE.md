@@ -21,7 +21,7 @@ npm run tauri build
 ## Each release
 
 1. Bump `version` in `src-tauri/tauri.conf.json` and `package.json`.
-2. Commit, then tag and push: `git tag v0.2.1 && git push origin v0.2.1`.
+2. Commit, then tag and push: `git tag v0.2.2 && git push origin v0.2.2`.
 3. The `Release` workflow builds the NSIS and MSI installers, signs the update bundle, and creates a draft GitHub Release with `latest.json`.
 4. Review the draft and publish it. Installed apps find it through Settings → "Check for updates".
 
