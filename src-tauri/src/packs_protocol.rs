@@ -22,7 +22,7 @@ fn resolve(packs_dir: &Path, uri_path: &str) -> Option<(PathBuf, &'static str)> 
         return None;
     }
     let lower = file.to_ascii_lowercase();
-    let mime = if lower == "manifest.json" {
+    let mime = if lower.ends_with(".json") {
         "application/json"
     } else if lower.ends_with(".png") {
         "image/png"
@@ -30,10 +30,24 @@ fn resolve(packs_dir: &Path, uri_path: &str) -> Option<(PathBuf, &'static str)> 
         "audio/wav"
     } else if lower.ends_with(".glb") || lower.ends_with(".vrm") {
         "model/gltf-binary"
+    } else if lower.ends_with(".moc3") {
+        "application/octet-stream"
     } else {
         return None;
     };
     Some((packs_dir.join(id).join(file), mime))
+}
+
+/// Path of the user-supplied Live2D Cubism Core. Proprietary, so never bundled: the user
+/// downloads it from Live2D and drops it here. It sits beside `packs/`, so no pack can supply it.
+pub const LIVE2D_CORE_FILE: &str = "live2dcubismcore.min.js";
+
+pub fn live2d_core_path(packs_dir: &Path) -> PathBuf {
+    packs_dir
+        .parent()
+        .unwrap_or(packs_dir)
+        .join("live2d")
+        .join(LIVE2D_CORE_FILE)
 }
 
 fn not_found() -> Response<Cow<'static, [u8]>> {
@@ -50,6 +64,12 @@ pub fn handle<R: Runtime>(
     let Some(state) = ctx.app_handle().try_state::<AppState>() else {
         return not_found();
     };
+    if request.uri().path() == format!("/{LIVE2D_CORE_FILE}") {
+        return match std::fs::read(live2d_core_path(&state.packs_dir)) {
+            Ok(bytes) => ok_response("text/javascript", bytes),
+            Err(_) => not_found(),
+        };
+    }
     let Some((path, mime)) = resolve(&state.packs_dir, request.uri().path()) else {
         return not_found();
     };
@@ -64,6 +84,8 @@ fn ok_response(mime: &str, bytes: Vec<u8>) -> Response<Cow<'static, [u8]>> {
     Response::builder()
         .header(header::CONTENT_TYPE, mime)
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        // script-src allows this origin for the Live2D core; nosniff stops pack JSON/PNG running as script.
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .body(Cow::Owned(bytes))
         .unwrap_or_else(|_| not_found())
 }
@@ -104,6 +126,20 @@ mod tests {
         );
         assert_eq!(resolve(d, "/cat/m.vrm").unwrap().1, "model/gltf-binary");
         assert_eq!(resolve(d, "/cat/m.GLB").unwrap().1, "model/gltf-binary");
+        assert_eq!(
+            resolve(d, "/cat/a.moc3").unwrap().1,
+            "application/octet-stream"
+        );
+        assert_eq!(
+            resolve(d, "/cat/idle.motion3.json").unwrap().1,
+            "application/json"
+        );
+        // The core is only served by its dedicated root route, never from a pack.
+        assert_eq!(resolve(d, "/cat/live2dcubismcore.min.js"), None);
+        assert_eq!(
+            live2d_core_path(Path::new("data/packs")),
+            Path::new("data").join("live2d").join(LIVE2D_CORE_FILE)
+        );
         for bad in [
             "/cat",
             "/cat/",
@@ -129,6 +165,7 @@ mod tests {
         let r = ok_response("image/png", vec![1]);
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     }
 
     #[test]

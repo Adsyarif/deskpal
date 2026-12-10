@@ -464,3 +464,51 @@ fn remove_pack_invalid_id_not_found() {
     let e = remove_pack(&db, &d.path().join("packs"), "../x").unwrap_err();
     assert!(matches!(e, StorageError::NotFound(_)), "{e:?}");
 }
+
+fn live2d_files(model3: &str) -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        (
+            "manifest.json",
+            model_manifest("live2d", "hiyori.model3.json"),
+        ),
+        ("hiyori.model3.json", model3.as_bytes().to_vec()),
+        ("hiyori.moc3", b"MOC3\x04rest".to_vec()),
+        ("t0.png", png(64, 64)),
+        ("idle.motion3.json", b"{\"Version\":3}".to_vec()),
+    ]
+}
+
+const MODEL3: &str = r#"{"Version":3,"FileReferences":{"Moc":"hiyori.moc3","Textures":["t0.png"],
+    "Motions":{"Idle":[{"File":"idle.motion3.json"}]}}}"#;
+
+#[test]
+fn import_live2d_pack_ok() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let z = make_zip(d.path(), &live2d_files(MODEL3));
+    let r = import_pack(&db, &packs, &z).unwrap();
+    assert_eq!(r.pack.renderer, "live2d");
+    assert!(packs.join("my_pal").join("hiyori.moc3").exists());
+}
+
+#[test]
+fn import_live2d_rejects_bad_moc_and_missing_refs() {
+    let (d, db) = setup();
+    let packs = d.path().join("packs");
+    let mut files = live2d_files(MODEL3);
+    files[2].1 = b"NOPE".to_vec();
+    let m = pack_msg(import_pack(&db, &packs, &make_zip(d.path(), &files)).unwrap_err());
+    assert!(m.contains("hiyori.moc3 is not a .moc3 file"), "{m}");
+
+    let mut files = live2d_files(MODEL3);
+    files.pop(); // motion referenced by the model3.json is not in the zip
+    let m = pack_msg(import_pack(&db, &packs, &make_zip(d.path(), &files)).unwrap_err());
+    assert!(m.contains("idle.motion3.json missing"), "{m}");
+
+    let sub = MODEL3.replace("\"t0.png\"", "\"tex/t0.png\"");
+    let m =
+        pack_msg(import_pack(&db, &packs, &make_zip(d.path(), &live2d_files(&sub))).unwrap_err());
+    assert!(m.contains("tex/t0.png"), "{m}");
+    no_staging(&packs);
+    assert_eq!(packs_count(&db), 0);
+}

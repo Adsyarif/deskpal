@@ -1,12 +1,12 @@
 import type { HitMask } from "../shared/bindings";
 import type { CharState, StateSpec } from "./state_machine";
 
-/** Character pack manifest v2 (sprite, gltf or vrm renderer). */
+/** Character pack manifest v2 (sprite, gltf, vrm or live2d renderer). */
 export interface PackManifest {
   manifest_version: 2;
   id: string;
   name: string;
-  renderer: "sprite" | "gltf" | "vrm";
+  renderer: "sprite" | "gltf" | "vrm" | "live2d";
   sprite?: { image: string; frame_width: number; frame_height: number; columns: number };
   model?: { file: string; width: number; height: number };
   states: Partial<Record<CharState, StateSpec & { row?: number; frames?: number; fps?: number; clip?: string }>>;
@@ -51,7 +51,8 @@ export async function loadPack(packId: string, installed: string[]): Promise<{ m
 }
 
 export async function createRenderer(manifest: PackManifest, base: string, scale: number): Promise<CharacterRenderer> {
-  // 3D backends load three.js lazily so sprite-only users never download it.
+  // Model backends load their engines lazily so sprite-only users never download them.
+  if (manifest.renderer === "live2d") return (await import("./renderer_live2d")).createRendererLive2d(manifest, base, scale);
   if (manifest.renderer !== "sprite") return (await import("./renderer3d")).createRenderer3d(manifest, base, scale);
   if (!manifest.sprite) throw new Error("sprite pack without sprite");
   const img = new Image();

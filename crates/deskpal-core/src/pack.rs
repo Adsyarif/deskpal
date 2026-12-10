@@ -157,13 +157,14 @@ pub fn validate_manifest(bytes: &[u8]) -> Result<PackManifest, ValidationError> 
         "sprite" => None,
         "gltf" => Some(".glb"),
         "vrm" => Some(".vrm"),
-        _ => return Err(err("renderer", "must be sprite, gltf or vrm")),
+        "live2d" => Some(".model3.json"),
+        _ => return Err(err("renderer", "must be sprite, gltf, vrm or live2d")),
     };
     match (ext, &m.sprite, &m.model) {
         (None, None, _) => return Err(err("sprite", "required for the sprite renderer")),
         (None, _, Some(_)) => return Err(err("model", "not allowed for the sprite renderer")),
-        (Some(_), _, None) => return Err(err("model", "required for 3D renderers")),
-        (Some(_), Some(_), _) => return Err(err("sprite", "not allowed for 3D renderers")),
+        (Some(_), _, None) => return Err(err("model", "required for model renderers")),
+        (Some(_), Some(_), _) => return Err(err("sprite", "not allowed for model renderers")),
         _ => {}
     }
     if let Some(sp) = &m.sprite {
@@ -329,6 +330,84 @@ pub fn glb_info(bytes: &[u8]) -> Result<GlbInfo, &'static str> {
     })
 }
 
+/// Files a Cubism 3/4 `.model3.json` references. Every reference must be a plain
+/// name in the pack root (flat packs only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Live2dRefs {
+    pub moc: String,
+    pub textures: Vec<String>,
+    /// physics, pose, display info, user data, expressions and motions (all JSON).
+    pub json: Vec<String>,
+}
+
+/// Parses a `.model3.json`. Motion `Sound` entries are ignored (never loaded).
+// shortcut: flat packs only (no subfolders), upgrade with a path-segment validator in importer + protocol.
+pub fn live2d_refs(bytes: &[u8]) -> Result<Live2dRefs, String> {
+    let v: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("is not valid JSON: {e}"))?;
+    if v.get("Version").and_then(|x| x.as_u64()) != Some(3) {
+        return Err("must have \"Version\": 3 (Cubism 3/4)".into());
+    }
+    let refs = v.get("FileReferences").ok_or("has no FileReferences")?;
+    let plain = |x: &serde_json::Value, ext: &str| -> Result<String, String> {
+        let n = x.as_str().ok_or("has a non-string file reference")?;
+        if is_plain_name(n) && n.to_ascii_lowercase().ends_with(ext) {
+            Ok(n.to_owned())
+        } else {
+            Err(format!(
+                "references '{n}': must be a plain *{ext} name in the pack root"
+            ))
+        }
+    };
+    let moc = plain(refs.get("Moc").ok_or("has no Moc reference")?, ".moc3")?;
+    let textures = refs
+        .get("Textures")
+        .and_then(|t| t.as_array())
+        .ok_or("has no Textures")?
+        .iter()
+        .map(|t| plain(t, ".png"))
+        .collect::<Result<Vec<_>, _>>()?;
+    if textures.is_empty() || textures.len() > MAX_MODEL_IMAGES {
+        return Err(format!("must have 1..={MAX_MODEL_IMAGES} textures"));
+    }
+    let mut json = Vec::new();
+    for k in ["Physics", "Pose", "DisplayInfo", "UserData"] {
+        if let Some(x) = refs.get(k) {
+            json.push(plain(x, ".json")?);
+        }
+    }
+    for e in refs
+        .get("Expressions")
+        .and_then(|e| e.as_array())
+        .into_iter()
+        .flatten()
+    {
+        json.push(plain(
+            e.get("File").ok_or("has an expression without File")?,
+            ".json",
+        )?);
+    }
+    let motions = refs.get("Motions").and_then(|m| m.as_object());
+    for list in motions.into_iter().flat_map(|m| m.values()) {
+        for m in list
+            .as_array()
+            .ok_or("has a motion group that is not a list")?
+        {
+            json.push(plain(
+                m.get("File").ok_or("has a motion without File")?,
+                ".json",
+            )?);
+        }
+    }
+    json.sort();
+    json.dedup();
+    Ok(Live2dRefs {
+        moc,
+        textures,
+        json,
+    })
+}
+
 /// Duration of a canonical 44-byte-header PCM WAV.
 // shortcut: assumes `fmt ` then `data` chunks back to back (no LIST chunk), upgrade by walking RIFF chunks.
 pub fn wav_duration_ms(bytes: &[u8]) -> Option<u32> {
@@ -388,8 +467,41 @@ mod tests {
     }
 
     #[test]
+    fn live2d_manifest_needs_model3_json() {
+        assert!(validate_manifest(&model("live2d", "hiyori.model3.json")).is_ok());
+        let e = validate_manifest(&model("live2d", "hiyori.json")).unwrap_err();
+        assert_eq!(e.field, "model.file");
+    }
+
+    #[test]
+    fn live2d_refs_lists_every_file() {
+        let r = live2d_refs(br#"{"Version":3,"FileReferences":{"Moc":"a.moc3","Textures":["t0.png","t1.png"],
+            "Physics":"a.physics3.json","Expressions":[{"Name":"f","File":"f.exp3.json"}],
+            "Motions":{"Idle":[{"File":"idle.motion3.json","Sound":"x.wav"}],"Tap":[{"File":"idle.motion3.json"}]}}}"#)
+            .unwrap();
+        assert_eq!(r.moc, "a.moc3");
+        assert_eq!(r.textures, ["t0.png", "t1.png"]);
+        assert_eq!(
+            r.json,
+            ["a.physics3.json", "f.exp3.json", "idle.motion3.json"]
+        );
+    }
+
+    #[test]
+    fn live2d_refs_rejects_subfolders_and_bad_versions() {
+        let sub = br#"{"Version":3,"FileReferences":{"Moc":"a.moc3","Textures":["tex/t0.png"]}}"#;
+        assert!(live2d_refs(sub).unwrap_err().contains("tex/t0.png"));
+        let up = br#"{"Version":3,"FileReferences":{"Moc":"../a.moc3","Textures":["t.png"]}}"#;
+        assert!(live2d_refs(up).is_err());
+        let v2 = br#"{"Version":2,"FileReferences":{"Moc":"a.moc3","Textures":["t.png"]}}"#;
+        assert!(live2d_refs(v2).is_err());
+        let none = br#"{"Version":3,"FileReferences":{"Moc":"a.moc3","Textures":[]}}"#;
+        assert!(live2d_refs(none).is_err());
+    }
+
+    #[test]
     fn renderer_must_be_known() {
-        let b = manifest(|v| v["renderer"] = "live2d".into());
+        let b = manifest(|v| v["renderer"] = "spine".into());
         assert_eq!(validate_manifest(&b).unwrap_err().field, "renderer");
     }
 
