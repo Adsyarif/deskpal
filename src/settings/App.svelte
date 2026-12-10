@@ -15,7 +15,9 @@
   const locale = createLocale();
   const dl = $derived(locale.current === "id" ? "id-ID" : "en-US");
 
-  let tab = $state<"general" | "builders" | "packs" | "hotkeys" | "backup">("general");
+  let tab = $state<"general" | "builders" | "packs" | "hotkeys" | "backup">(
+    new URLSearchParams(location.search).get("tab") === "hotkeys" ? "hotkeys" : "general",
+  );
 
   let settings = $state<Settings | null>(null);
   let rules = $state<WellbeingRule[]>([]);

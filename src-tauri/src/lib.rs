@@ -93,7 +93,11 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app);
 
-            let dir = app.path().app_data_dir()?;
+            // DESKPAL_DATA_DIR: isolated profile for QA/perf runs; never set in normal use.
+            let dir = match std::env::var_os("DESKPAL_DATA_DIR") {
+                Some(d) => std::path::PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(&dir)?;
             let db_path = dir.join("deskpal.db");
             tracing::info!(path = %db_path.display(), "opening database");
@@ -151,15 +155,6 @@ pub fn run() {
             }
             tauri::async_runtime::spawn(reminders::run(handle.clone()));
             Ok(())
-        })
-        .on_window_event(|win, ev| {
-            // Settings hides to the tray; the app lives until "Quit".
-            if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
-                if win.label() == "main" {
-                    api.prevent_close();
-                    let _ = win.hide();
-                }
-            }
         })
         .run(tauri::generate_context!())
         .expect("error while running DeskPal");
