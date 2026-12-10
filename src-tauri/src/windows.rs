@@ -39,8 +39,13 @@ pub fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn open(app: &AppHandle, kind: WindowKind) -> tauri::Result<()> {
+    open_with_query(app, kind, "")
+}
+
+/// `query` (e.g. `"?tab=hotkeys"`) is appended to the page URL when the window is created.
+pub fn open_with_query(app: &AppHandle, kind: WindowKind, query: &str) -> tauri::Result<()> {
     let (label, url, title, w, h) = match kind {
-        // "main" is the settings window from tauri.conf.json; it hides instead of closing.
+        // "main" is the settings window: created on demand, destroyed on close (saves a WebView2 renderer).
         WindowKind::Settings => (
             "main",
             "src/settings/index.html",
@@ -68,7 +73,7 @@ pub fn open(app: &AppHandle, kind: WindowKind) -> tauri::Result<()> {
         w.unminimize()?;
         return w.set_focus();
     }
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("{url}{query}").into()))
         .title(title)
         .inner_size(w, h)
         .build()?;

@@ -10,18 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "DeskPal",
-        "url": "src/settings/index.html",
-        "width": 760,
-        "height": 600,
-        "minWidth": 480,
-        "minHeight": 400,
-        "visible": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; img-src 'self' asset: data: blob: http://pack.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://pack.localhost blob: data:"
     }

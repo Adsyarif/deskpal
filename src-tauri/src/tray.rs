@@ -35,9 +35,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             }
             "board" => open_board(app),
             "settings" => windows::open(app, WindowKind::Settings),
-            // "main" lives for the whole app, so its listener is already up.
-            "hotkey_conflict" => windows::open(app, WindowKind::Settings)
-                .and_then(|()| app.emit_to("main", "settings-tab", "hotkeys")),
+            // An open settings window gets the event; a new one reads `?tab=` on load.
+            "hotkey_conflict" => {
+                if app.get_webview_window("main").is_some() {
+                    windows::open(app, WindowKind::Settings)
+                        .and_then(|()| app.emit_to("main", "settings-tab", "hotkeys"))
+                } else {
+                    windows::open_with_query(app, WindowKind::Settings, "?tab=hotkeys")
+                }
+            }
             "quit" => {
                 app.exit(0);
                 Ok(())
