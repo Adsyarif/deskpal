@@ -749,7 +749,7 @@ dependencies = [
 
 [[package]]
 name = "deskpal-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "deskpal-core",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "deskpal-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "serde",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "deskpal-storage"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "deskpal-core",
  "rusqlite",
