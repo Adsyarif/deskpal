@@ -528,9 +528,21 @@ pub async fn import_pack(app: AppHandle, path: String) -> IpcResult<ImportResult
         .publish(DomainEvent::PackChanged {
             id: report.pack.id.clone(),
         });
+    let mut warnings = report.warnings;
+    if report.pack.renderer == "live2d" {
+        let core = crate::packs_protocol::live2d_core_path(&app.state::<AppState>().packs_dir);
+        if !core.is_file() {
+            warnings.push(format!(
+                "Live2D needs the Cubism Core (proprietary, not bundled). Download the Cubism SDK for Web \
+                 from live2d.com, accept its license, then copy {} to {}",
+                crate::packs_protocol::LIVE2D_CORE_FILE,
+                core.display()
+            ));
+        }
+    }
     Ok(ImportResult {
         pack: pack_info(report.pack),
-        warnings: report.warnings,
+        warnings,
     })
 }
 

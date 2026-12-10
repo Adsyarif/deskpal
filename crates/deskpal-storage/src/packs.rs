@@ -7,8 +7,8 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use deskpal_core::pack::{
-    glb_info, is_plain_name, png_dims, validate_manifest, wav_duration_ms, MAX_MODEL_IMAGES,
-    MAX_MODEL_MORPH_VERTICES, MAX_MODEL_VERTICES,
+    glb_info, is_plain_name, live2d_refs, png_dims, validate_manifest, wav_duration_ms,
+    MAX_MODEL_IMAGES, MAX_MODEL_MORPH_VERTICES, MAX_MODEL_VERTICES,
 };
 
 use crate::repo::{self, PackRow};
@@ -128,6 +128,23 @@ pub fn import_pack(db: &Db, packs_dir: &Path, zip_path: &Path) -> Result<ImportR
             }
             None => return Err(pack_err(format!("{} is not a PNG", sprite.image))),
         }
+    } else if let (Some(model), "live2d") = (&m.model, m.renderer.as_str()) {
+        let f = &model.file;
+        let refs = live2d_refs(&read_named(f)?).map_err(|why| pack_err(format!("{f} {why}")))?;
+        if !read_named(&refs.moc)?.starts_with(b"MOC3") {
+            return Err(pack_err(format!("{} is not a .moc3 file", refs.moc)));
+        }
+        for t in &refs.textures {
+            match png_dims(&read_named(t)?) {
+                Some((w, h)) if w <= 4096 && h <= 4096 => {}
+                Some((w, h)) => return Err(pack_err(format!("{t} is {w}x{h} (max 4096x4096)"))),
+                None => return Err(pack_err(format!("{t} is not a PNG"))),
+            }
+        }
+        for j in &refs.json {
+            serde_json::from_slice::<serde::de::IgnoredAny>(&read_named(j)?)
+                .map_err(|e| pack_err(format!("{j} is not valid JSON: {e}")))?;
+        }
     } else if let Some(model) = &m.model {
         let f = &model.file;
         let info = glb_info(&read_named(f)?).map_err(|why| pack_err(format!("{f} {why}")))?;
@@ -241,9 +258,11 @@ fn entry_name<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> Result<String> {
     let name = n.to_str().ok_or_else(|| bad("non-UTF-8 name"))?;
     let lower = name.to_ascii_lowercase();
     let ext_ok = lower == MANIFEST
-        || [".png", ".wav", ".txt", ".md", ".glb", ".vrm"]
-            .iter()
-            .any(|e| lower.ends_with(e));
+        || [
+            ".png", ".wav", ".txt", ".md", ".glb", ".vrm", ".moc3", ".json",
+        ]
+        .iter()
+        .any(|e| lower.ends_with(e));
     if !is_plain_name(name) || !ext_ok {
         return Err(bad("file type or name not allowed"));
     }

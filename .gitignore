@@ -29,3 +29,6 @@ desktop.ini
 .env
 .env.*
 samples/
+
+# Live2D Cubism Core: proprietary, user-installed, never committed
+live2dcubismcore*.js
